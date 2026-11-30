@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 48" fill="none" role="img" aria-label="KONVA">
+  <defs>
+    <linearGradient id="konvaGradA" x1="4" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E52DEB"/>
+      <stop offset="52%" stop-color="#762EFF"/>
+      <stop offset="100%" stop-color="#20DDFB"/>
+    </linearGradient>
+    <linearGradient id="konvaGradB" x1="14" y1="8" x2="40" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#20DDFB"/>
+      <stop offset="100%" stop-color="#762EFF"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="40" height="40" rx="11" fill="#13142C" stroke="url(#konvaGradA)" stroke-width="2"/>
+  <path d="M16 14V34" stroke="#F8FAFC" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M31 14L20.5 24L31.5 34" stroke="url(#konvaGradA)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="33.5" cy="14.5" r="2.2" fill="#20DDFB"/>
+  <text x="56" y="31" fill="#F8FAFC" font-family="Outfit, Plus Jakarta Sans, sans-serif" font-size="22" font-weight="700" letter-spacing="2.5">KONVA</text>
+</svg>

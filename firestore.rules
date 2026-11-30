@@ -1,0 +1,274 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'konva.app@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrapSuperAdmin() ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+        )
+      );
+    }
+
+    // Validation Blueprints
+    function isValidAdminEntry(data, adminId) {
+      return data.keys().hasAll(['uid', 'role', 'active', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'active', 'updatedAt']) &&
+        data.uid is string && data.uid == adminId && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.role is string && data.role.size() <= 32 &&
+        data.role in [
+          'SUPER_ADMIN',
+          'ADMINISTRATOR',
+          'MODERATOR',
+          'SUPPORT_AGENT',
+          'FINANCE_MANAGER',
+          'CREATOR_MANAGER',
+          'ANALYST'
+        ] &&
+        data.active is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPublicProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'status', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.status is string && data.status.size() <= 20 && data.status in ['ACTIVE', 'SUSPENDED'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'photoUrl', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 512)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data, announcementId) {
+      return data.keys().hasAll(['id', 'title', 'body', 'audience', 'status', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'title', 'body', 'audience', 'status', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id == announcementId && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 2000 &&
+        data.audience is string && data.audience.size() <= 32 && data.audience in ['ALL_USERS', 'PLUG_CREATORS'] &&
+        data.status is string && data.status.size() <= 24 && data.status in ['PUBLISHED', 'DRAFT', 'ARCHIVED'] &&
+        data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        data.authorUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAiConversation(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'assistantRole', 'model', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'title', 'assistantRole', 'model', 'status', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.assistantRole is string && data.assistantRole.size() <= 32 &&
+        data.assistantRole in ['SEARCH_GUIDE', 'QUICK_HELPER', 'SAFETY_ANALYST', 'SUPPORT_COPILOT'] &&
+        data.model is string && data.model.size() <= 48 &&
+        data.model in ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] &&
+        data.status is string && data.status.size() <= 20 && data.status in ['ACTIVE', 'ARCHIVED'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAiMessage(data) {
+      return data.keys().hasAll(['ownerId', 'role', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'role', 'text', 'groundedSourcesCount', 'createdAt']) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.role is string && data.role.size() <= 16 && data.role in ['user', 'model'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 12000 &&
+        (!('groundedSourcesCount' in data) || (data.groundedSourcesCount is number && data.groundedSourcesCount >= 0 && data.groundedSourcesCount <= 50)) &&
+        data.createdAt is timestamp;
+    }
+
+    // Connection test doc check
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Trusted Admin Registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isAdmin() && isValidId(adminId) && isValidAdminEntry(incoming(), adminId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(adminId) && isValidAdminEntry(incoming(), adminId) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // User Public Profile (Non-PII)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(userId) &&
+        isValidUserPublicProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner(userId) && incoming().uid == request.auth.uid && incoming().status == 'ACTIVE') ||
+          isAdmin()
+        );
+      allow update: if isValidId(userId) &&
+        isValidUserPublicProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            existing().status == 'ACTIVE' &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // Split Collection: PII Isolated Subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'info' && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(docId) && docId == 'info' &&
+          isValidUserPrivateInfo(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            (isOwner(userId) && incoming().uid == request.auth.uid) ||
+            isAdmin()
+          );
+        allow update: if isValidId(userId) && isValidId(docId) && docId == 'info' &&
+          isValidUserPrivateInfo(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['email', 'photoUrl', 'updatedAt'])
+            )
+          );
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
+      }
+    }
+
+    // Platform Announcements
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (resource.data.status == 'PUBLISHED' || isAdmin());
+      allow list: if resource.data.status == 'PUBLISHED';
+      allow create: if isAdmin() && isValidId(announcementId) &&
+        isValidAnnouncement(incoming(), announcementId) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(announcementId) &&
+        isValidAnnouncement(incoming(), announcementId) &&
+        incoming().id == existing().id &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'audience', 'status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // Gemini Multi-Turn Conversations
+    match /aiConversations/{conversationId} {
+      allow get: if isValidId(conversationId) && (isOwner(resource.data.ownerId) || isAdmin());
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser() && isValidId(conversationId) &&
+        isValidAiConversation(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'ACTIVE' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(conversationId) &&
+        isValidAiConversation(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(existing().ownerId) &&
+            existing().status != 'ARCHIVED' &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          )
+        );
+      allow delete: if isValidId(conversationId) && (isOwner(resource.data.ownerId) || isAdmin());
+
+      // Master Gate on Messages Subcollection
+      match /messages/{messageId} {
+        allow get: if isValidId(conversationId) && isValidId(messageId) &&
+          isVerifiedUser() &&
+          (
+            get(/databases/$(database)/documents/aiConversations/$(conversationId)).data.ownerId == request.auth.uid ||
+            isAdmin()
+          );
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() && isValidId(conversationId) && isValidId(messageId) &&
+          isValidAiMessage(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/aiConversations/$(conversationId)) &&
+          get(/databases/$(database)/documents/aiConversations/$(conversationId)).data.ownerId == request.auth.uid &&
+          get(/databases/$(database)/documents/aiConversations/$(conversationId)).data.status == 'ACTIVE';
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(conversationId) && isValidId(messageId);
+      }
+    }
+  }
+}

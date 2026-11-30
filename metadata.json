@@ -1,0 +1,6 @@
+{
+  "name": "KONVA Admin Portal",
+  "description": "Standalone administration portal for the KONVA social networking platform by Prestech Innovation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
