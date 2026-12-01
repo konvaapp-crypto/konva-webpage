@@ -1,10 +1,12 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowUpRight, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Download, RefreshCw } from 'lucide-react';
 import { AreaTrendChart, BarComparisonChart } from '../components/Charts.tsx';
 import { PreviewBanner } from '../components/PreviewBanner.tsx';
 import { StatTile } from '../components/StatTile.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
+import { apiDownload } from '../services/api.ts';
 import type { AuditLogEntry } from '../types/index.ts';
 import { formatDateTime } from '../utils/format.ts';
 
@@ -40,8 +42,19 @@ export function OverviewDashboardPage() {
   const { data, loading, error, refetch } = useApiQuery<OverviewResponse>('/overview');
   const { hasPermission } = useAuth();
   const navigate = useNavigate();
+  const [exportingCsv, setExportingCsv] = useState(false);
+
+  const handleDownloadCsv = async () => {
+    setExportingCsv(true);
+    try {
+      await apiDownload('/analytics/export?range=7d&format=csv', 'konva-analytics-7d.csv');
+    } finally {
+      setExportingCsv(false);
+    }
+  };
 
   const quickActions = [
+    { label: 'Platform Analytics (Recharts)', to: '/admin/analytics' },
     hasPermission('reports:read') && { label: 'Review Pending Reports', to: '/admin/reports' },
     hasPermission('ai_safety:read') && { label: 'Open AI Safety Centre', to: '/admin/ai-safety' },
     hasPermission('users:read') && { label: 'Manage User Accounts', to: '/admin/users' },
@@ -58,14 +71,25 @@ export function OverviewDashboardPage() {
             Platform growth, moderation posture, creator commerce, and operational health.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => refetch()}
-          className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[#17172C] hover:bg-[#1F1F3A] text-white border border-white/10 inline-flex items-center gap-2 transition-colors"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh Data</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={exportingCsv}
+            onClick={() => void handleDownloadCsv()}
+            className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[#17172C] hover:bg-[#1F1F3A] text-[#20DDFB] border border-[#20DDFB]/30 inline-flex items-center gap-2 transition-colors disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{exportingCsv ? 'Exporting CSV...' : 'Download Analytics CSV'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[#17172C] hover:bg-[#1F1F3A] text-white border border-white/10 inline-flex items-center gap-2 transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh Data</span>
+          </button>
+        </div>
       </div>
 
       <PreviewBanner previewMode={data?.previewMode} />

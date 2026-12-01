@@ -19,11 +19,13 @@ import {
   Shield,
   Sliders,
   Sparkles,
+  TrendingUp,
   UserCog,
   Users,
 } from 'lucide-react';
 import { AdministratorManagementPage } from '../pages/AdministratorManagementPage.tsx';
 import { AiSafetyCentrePage } from '../pages/AiSafetyCentrePage.tsx';
+import { AnalyticsDashboardPage } from '../pages/AnalyticsDashboardPage.tsx';
 import { AnnouncementsPage } from '../pages/AnnouncementsPage.tsx';
 import { AppReleaseManagementPage } from '../pages/AppReleaseManagementPage.tsx';
 import { AuditLogsPage } from '../pages/AuditLogsPage.tsx';
@@ -82,6 +84,15 @@ export const APP_ADMIN_ROUTES: AppRouteNavItem[] = [
     icon: LayoutDashboard,
     permission: 'overview:read',
     element: <OverviewDashboardPage />,
+  },
+  {
+    path: '/admin/analytics',
+    label: 'Platform Analytics',
+    moduleName: 'Platform Analytics',
+    group: 'Executive & Intelligence',
+    icon: TrendingUp,
+    permission: 'overview:read',
+    element: <AnalyticsDashboardPage />,
   },
   {
     path: '/admin/business-intelligence',

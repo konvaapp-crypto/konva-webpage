@@ -1,0 +1,48 @@
+services:
+  - type: web
+    name: konva-web-portal
+    runtime: node
+    plan: starter
+    autoDeploy: true
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: KONVA_2FA_DEV_PREVIEW
+        value: "false"
+      - key: KONVA_SUPER_ADMIN_EMAIL
+        value: konva.app@gmail.com
+      - key: KONVA_ANDROID_APP_ID
+        value: com.prestech.konva
+      - key: SUPABASE_RELEASES_BUCKET
+        value: konva-releases
+      - key: SUPABASE_MEDIA_BUCKET
+        value: media
+      - key: APP_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: KONVA_SESSION_SECRET
+        generateValue: true
+      - key: KONVA_SUPER_ADMIN_PASSCODE
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: KONVA_API_BASE_URL
+        sync: false
+      - key: KONVA_INTERNAL_SERVICE_TOKEN
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_API_KEY
+        sync: false
+      - key: KONVA_SIGNING_CERT_SHA256
+        sync: false
