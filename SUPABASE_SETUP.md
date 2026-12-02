@@ -8,6 +8,14 @@ This project uses the official `@supabase/server` package alongside `@supabase/s
 npm install @supabase/server
 ```
 
+## Link the Supabase project
+
+From the repository directory, link the Supabase CLI to this project:
+
+```sh
+supabase link --project-ref bpnviwsknwxqetzeesnn
+```
+
 ## Environment
 
 Copy `.env.example` to `.env` and set your project keys and database password in the local environment or deployment secret manager. Do not commit `.env` or paste real database credentials into source control.
