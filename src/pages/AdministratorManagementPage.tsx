@@ -14,7 +14,7 @@ interface AdminsResponse {
 }
 
 export function AdministratorManagementPage() {
-  const { data, refetch } = useApiQuery<AdminsResponse>('/admins');
+  const { data, loading, error: loadError, refetch } = useApiQuery<AdminsResponse>('/admins');
   const { hasPermission, sessionId } = useAuth();
   const canWrite = hasPermission('admins:write');
   const canManageSessions = hasPermission('sessions:manage');
@@ -57,17 +57,27 @@ export function AdministratorManagementPage() {
   };
 
   const handleToggleStatus = async (admin: SafeAdminProfile) => {
-    const nextStatus = admin.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-    await apiRequest(`/admins/${admin.id}/role`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: nextStatus }),
-    });
-    await refetch();
+    setError(null);
+    try {
+      const nextStatus = admin.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+      await apiRequest(`/admins/${admin.id}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update administrator status.');
+    }
   };
 
   const handleRevokeSession = async (id: string) => {
-    await apiRequest(`/sessions/${id}`, { method: 'DELETE' });
-    await refetch();
+    setError(null);
+    try {
+      await apiRequest(`/sessions/${id}`, { method: 'DELETE' });
+      await refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to revoke session.');
+    }
   };
 
   return (
@@ -82,9 +92,9 @@ export function AdministratorManagementPage() {
         </p>
       </div>
 
-      {error && (
+      {(loadError || error) && (
         <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
-          {error}
+          {loadError || error}
         </div>
       )}
       {createdSecret && (
@@ -168,43 +178,49 @@ export function AdministratorManagementPage() {
             <h3 className="font-display text-base font-semibold text-white">
               Registered Administrators
             </h3>
-            <div className="divide-y divide-slate-400/10 text-xs">
-              {(data?.admins || []).map((a) => (
-                <div key={a.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="text-sm font-medium text-white">
-                      {a.name} <span className="font-mono text-xs text-slate-400">{a.email}</span>
+            {loading && !data ? (
+              <div className="h-16 rounded-lg bg-white/5 animate-pulse" />
+            ) : !(data?.admins || []).length ? (
+              <div className="text-xs text-slate-400 py-4">No registered administrators found.</div>
+            ) : (
+              <div className="divide-y divide-slate-400/10 text-xs">
+                {(data?.admins || []).map((a) => (
+                  <div key={a.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-medium text-white">
+                        {a.name} <span className="font-mono text-xs text-slate-400">{a.email}</span>
+                      </div>
+                      <div className="text-slate-400 mt-0.5">
+                        {formatRoleLabel(a.role)} · 2FA {a.twoFactorEnabled ? 'Enforced' : 'Off'} · Last
+                        login {formatDateTime(a.lastLoginAt)}
+                      </div>
                     </div>
-                    <div className="text-slate-400 mt-0.5">
-                      {formatRoleLabel(a.role)} · 2FA {a.twoFactorEnabled ? 'Enforced' : 'Off'} · Last
-                      login {formatDateTime(a.lastLoginAt)}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`font-semibold ${
-                        a.status === 'ACTIVE' ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {a.status}
-                    </span>
-                    {canWrite && a.id !== 'adm_env_super' && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          a.status === 'ACTIVE'
-                            ? setConfirmAction({ type: 'suspend', admin: a })
-                            : void handleToggleStatus(a)
-                        }
-                        className="px-2.5 py-1 rounded bg-[#171936] text-slate-200 border border-slate-400/20"
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`font-semibold ${
+                          a.status === 'ACTIVE' ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
                       >
-                        {a.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
-                      </button>
-                    )}
+                        {a.status}
+                      </span>
+                      {canWrite && a.id !== 'adm_env_super' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            a.status === 'ACTIVE'
+                              ? setConfirmAction({ type: 'suspend', admin: a })
+                              : void handleToggleStatus(a)
+                          }
+                          className="px-2.5 py-1 rounded bg-[#171936] text-slate-200 border border-slate-400/20"
+                        >
+                          {a.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="konva-panel rounded-xl p-6 space-y-4">
@@ -214,38 +230,44 @@ export function AdministratorManagementPage() {
                 Tracked Administrator Sessions
               </h3>
             </div>
-            <div className="divide-y divide-slate-400/10 text-xs">
-              {(data?.sessions || []).map((s) => (
-                <div key={s.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="text-white font-medium">
-                      {s.adminEmail} ({formatRoleLabel(s.role)})
-                      {s.id === sessionId && (
-                        <span className="ml-2 text-[#20DDFB] font-mono">Current Session</span>
+            {loading && !data ? (
+              <div className="h-16 rounded-lg bg-white/5 animate-pulse" />
+            ) : !(data?.sessions || []).length ? (
+              <div className="text-xs text-slate-400 py-4">No active sessions recorded.</div>
+            ) : (
+              <div className="divide-y divide-slate-400/10 text-xs">
+                {(data?.sessions || []).map((s) => (
+                  <div key={s.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-white font-medium">
+                        {s.adminEmail} ({formatRoleLabel(s.role)})
+                        {s.id === sessionId && (
+                          <span className="ml-2 text-[#20DDFB] font-mono">Current Session</span>
+                        )}
+                      </div>
+                      <div className="text-slate-400 font-mono mt-0.5">
+                        {s.id} · IP {s.ipAddress} · Last active {formatDateTime(s.lastActiveAt)}
+                      </div>
+                    </div>
+                    <div>
+                      {s.revoked ? (
+                        <span className="text-rose-400 font-semibold">REVOKED</span>
+                      ) : canManageSessions ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmAction({ type: 'revoke', session: s })}
+                          className="px-2.5 py-1 rounded bg-rose-500/15 text-rose-200 border border-rose-500/30"
+                        >
+                          Revoke Session
+                        </button>
+                      ) : (
+                        <span className="text-emerald-400 font-semibold">ACTIVE</span>
                       )}
                     </div>
-                    <div className="text-slate-400 font-mono mt-0.5">
-                      {s.id} · IP {s.ipAddress} · Last active {formatDateTime(s.lastActiveAt)}
-                    </div>
                   </div>
-                  <div>
-                    {s.revoked ? (
-                      <span className="text-rose-400 font-semibold">REVOKED</span>
-                    ) : canManageSessions ? (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmAction({ type: 'revoke', session: s })}
-                        className="px-2.5 py-1 rounded bg-rose-500/15 text-rose-200 border border-rose-500/30"
-                      >
-                        Revoke Session
-                      </button>
-                    ) : (
-                      <span className="text-emerald-400 font-semibold">ACTIVE</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

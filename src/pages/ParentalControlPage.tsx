@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Eye, Lock, ShieldCheck } from 'lucide-react';
-import { PreviewBanner } from '../components/PreviewBanner.tsx';
+import { PreviewBanner, type DataSourceStatus } from '../components/PreviewBanner.tsx';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
 import { apiRequest } from '../services/api.ts';
 import type { ParentalInvestigation } from '../types/index.ts';
@@ -8,12 +8,14 @@ import { formatDateTime } from '../utils/format.ts';
 
 interface ParentalResponse {
   previewMode: boolean;
+  dataSource?: DataSourceStatus;
   investigations: ParentalInvestigation[];
   policyDisclosure: string;
 }
 
 export function ParentalControlPage() {
-  const { data, refetch } = useApiQuery<ParentalResponse>('/parental-control');
+  const { data, loading, error: loadError, refetch } =
+    useApiQuery<ParentalResponse>('/parental-control');
   const [targetHandle, setTargetHandle] = useState('');
   const [guardianReference, setGuardianReference] = useState('');
   const [investigationReason, setInvestigationReason] = useState('');
@@ -78,6 +80,8 @@ export function ParentalControlPage() {
     }
   };
 
+  const investigations = data?.investigations || [];
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -96,11 +100,11 @@ export function ParentalControlPage() {
         </div>
       </div>
 
-      <PreviewBanner previewMode={data?.previewMode} />
+      <PreviewBanner previewMode={data?.previewMode} dataSource={data?.dataSource} />
 
-      {error && (
+      {(loadError || error) && (
         <div className="p-3.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
-          {error}
+          {loadError || error}
         </div>
       )}
 
@@ -179,66 +183,81 @@ export function ParentalControlPage() {
 
         {/* Investigations Registry & Complete Access History */}
         <div className="lg:col-span-7 space-y-4">
-          {(data?.investigations || []).map((inv) => (
-            <div key={inv.id} className="konva-panel rounded-xl p-5 space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="text-xs font-mono text-[#20DDFB]">
-                    {inv.caseReference} · {inv.targetHandle} · {inv.status}
+          {loading && !data ? (
+            <div className="konva-panel rounded-xl p-6 space-y-3">
+              <div className="h-4 w-56 bg-white/10 rounded animate-pulse" />
+              <div className="h-14 w-full bg-white/10 rounded animate-pulse" />
+            </div>
+          ) : investigations.length === 0 ? (
+            <div className="konva-panel rounded-xl p-8 text-center space-y-1.5">
+              <div className="text-sm font-medium text-white">No Active Investigations</div>
+              <p className="text-xs text-slate-400">
+                Authorized Super Admin parental safety cases logged via this form or Supabase will
+                appear here with immutable access history.
+              </p>
+            </div>
+          ) : (
+            investigations.map((inv) => (
+              <div key={inv.id} className="konva-panel rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-mono text-[#20DDFB]">
+                      {inv.caseReference} · {inv.targetHandle} · {inv.status}
+                    </div>
+                    <div className="text-sm font-semibold text-white mt-0.5">
+                      {inv.guardianReference}
+                    </div>
+                    <p className="text-xs text-slate-300 mt-1">{inv.investigationReason}</p>
                   </div>
-                  <div className="text-sm font-semibold text-white mt-0.5">
-                    {inv.guardianReference}
-                  </div>
-                  <p className="text-xs text-slate-300 mt-1">{inv.investigationReason}</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleInspect(inv)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#171936] hover:bg-[#21244D] text-white border border-slate-400/20 inline-flex items-center gap-1.5"
-                  >
-                    <Eye className="w-3.5 h-3.5 text-[#E52DEB]" />
-                    <span>Inspect Snapshot (Audited)</span>
-                  </button>
-                  {inv.status === 'ACTIVE_REVIEW' && (
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => handleCloseInvestigation(inv)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/30"
+                      onClick={() => handleInspect(inv)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#171936] hover:bg-[#21244D] text-white border border-slate-400/20 inline-flex items-center gap-1.5"
                     >
-                      Close Case
+                      <Eye className="w-3.5 h-3.5 text-[#E52DEB]" />
+                      <span>Inspect Snapshot (Audited)</span>
                     </button>
-                  )}
-                </div>
-              </div>
-
-              {inspectedCase?.id === inv.id && (
-                <div className="p-3.5 rounded-lg bg-[#0D0D20] border border-[#E52DEB]/30 text-xs text-slate-200 space-y-1">
-                  <div className="font-semibold text-[#E52DEB]">Preserved Safety Snapshot</div>
-                  <div>{inspectedCase.previewTranscriptSummary}</div>
-                </div>
-              )}
-
-              <div className="border-t border-slate-400/10 pt-3 space-y-1.5">
-                <div className="text-[11px] font-semibold text-slate-400">
-                  Complete Access History ({inv.accessEvents.length})
-                </div>
-                {inv.accessEvents.map((ev, i) => (
-                  <div
-                    key={i}
-                    className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300"
-                  >
-                    <span>
-                      <strong className="text-white">{ev.action}</strong> · {ev.notes}
-                    </span>
-                    <span className="font-mono text-[11px] text-slate-400">
-                      {ev.actorEmail} · {formatDateTime(ev.timestamp)}
-                    </span>
+                    {inv.status === 'ACTIVE_REVIEW' && (
+                      <button
+                        type="button"
+                        onClick={() => handleCloseInvestigation(inv)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/30"
+                      >
+                        Close Case
+                      </button>
+                    )}
                   </div>
-                ))}
+                </div>
+
+                {inspectedCase?.id === inv.id && (
+                  <div className="p-3.5 rounded-lg bg-[#0D0D20] border border-[#E52DEB]/30 text-xs text-slate-200 space-y-1">
+                    <div className="font-semibold text-[#E52DEB]">Preserved Safety Snapshot</div>
+                    <div>{inspectedCase.previewTranscriptSummary}</div>
+                  </div>
+                )}
+
+                <div className="border-t border-slate-400/10 pt-3 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-slate-400">
+                    Complete Access History ({inv.accessEvents.length})
+                  </div>
+                  {inv.accessEvents.map((ev, i) => (
+                    <div
+                      key={i}
+                      className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300"
+                    >
+                      <span>
+                        <strong className="text-white">{ev.action}</strong> · {ev.notes}
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-400">
+                        {ev.actorEmail} · {formatDateTime(ev.timestamp)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
       </div>
     </div>

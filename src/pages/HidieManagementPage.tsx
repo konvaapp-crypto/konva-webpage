@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { DataTable, type ColumnDef } from '../components/DataTable.tsx';
-import { PreviewBanner } from '../components/PreviewBanner.tsx';
+import { PreviewBanner, type DataSourceStatus } from '../components/PreviewBanner.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
 import { apiRequest } from '../services/api.ts';
@@ -9,6 +9,7 @@ import { formatDateTime } from '../utils/format.ts';
 
 interface HidieResponse {
   previewMode: boolean;
+  dataSource?: DataSourceStatus;
   posts: HidiePost[];
   rules: {
     whatsappRequiresExplicitSenderChoice: boolean;
@@ -17,9 +18,10 @@ interface HidieResponse {
 }
 
 export function HidieManagementPage() {
-  const { data, loading, refetch } = useApiQuery<HidieResponse>('/hidie');
+  const { data, loading, error: loadError, refetch } = useApiQuery<HidieResponse>('/hidie');
   const { hasPermission } = useAuth();
   const [channelFilter, setChannelFilter] = useState('ALL');
+  const [actionError, setActionError] = useState<string | null>(null);
   const canWrite = hasPermission('hidie:write');
 
   const rows = useMemo(() => {
@@ -29,11 +31,16 @@ export function HidieManagementPage() {
   }, [data?.posts, channelFilter]);
 
   const updateStatus = async (id: string, status: 'DELIVERED' | 'FLAGGED' | 'REMOVED') => {
-    await apiRequest(`/hidie/${id}/action`, {
-      method: 'POST',
-      body: JSON.stringify({ status }),
-    });
-    await refetch();
+    setActionError(null);
+    try {
+      await apiRequest(`/hidie/${id}/action`, {
+        method: 'POST',
+        body: JSON.stringify({ status }),
+      });
+      await refetch();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update HIDIE post status.');
+    }
   };
 
   const columns: ColumnDef<HidiePost>[] = [
@@ -143,7 +150,13 @@ export function HidieManagementPage() {
         </p>
       </div>
 
-      <PreviewBanner previewMode={data?.previewMode} />
+      <PreviewBanner previewMode={data?.previewMode} dataSource={data?.dataSource} />
+
+      {(loadError || actionError) && (
+        <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
+          {loadError || actionError}
+        </div>
+      )}
 
       <DataTable
         rows={rows}

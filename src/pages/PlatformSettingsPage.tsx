@@ -11,7 +11,7 @@ interface SettingsResponse {
 }
 
 export function PlatformSettingsPage() {
-  const { data, refetch } = useApiQuery<SettingsResponse>('/settings');
+  const { data, error: loadError, refetch } = useApiQuery<SettingsResponse>('/settings');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('settings:write');
 
@@ -41,6 +41,14 @@ export function PlatformSettingsPage() {
       setError(err instanceof Error ? err.message : 'Unable to save settings.');
     }
   };
+
+  if (loadError && !form) {
+    return (
+      <div className="p-4 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
+        {loadError}
+      </div>
+    );
+  }
 
   if (!form) {
     return <div className="konva-panel rounded-xl p-8 text-sm text-slate-400">Loading settings...</div>;

@@ -11,15 +11,19 @@ interface AuditResponse {
 }
 
 export function AuditLogsPage() {
-  const { data, loading, refetch } = useApiQuery<AuditResponse>('/audit-logs');
+  const { data, loading, error: loadError, refetch } = useApiQuery<AuditResponse>('/audit-logs');
   const [search, setSearch] = useState('');
   const [outcomeFilter, setOutcomeFilter] = useState('ALL');
   const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const handleExportCsv = async () => {
     setExporting(true);
+    setExportError(null);
     try {
       await apiDownload('/audit-logs/export?format=csv', 'konva-audit-logs.csv');
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Unable to export audit logs CSV.');
     } finally {
       setExporting(false);
     }
@@ -120,6 +124,12 @@ export function AuditLogsPage() {
           </button>
         </div>
       </div>
+
+      {(loadError || exportError) && (
+        <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
+          {loadError || exportError}
+        </div>
+      )}
 
       <DataTable
         rows={rows}

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createApiRouter } from './server/routes.ts';
@@ -67,6 +68,7 @@ function isOriginAllowed(req: Request, allowedOrigins: Set<string>): string | nu
 
 async function startServer() {
   const app = express();
+  const httpServer = http.createServer(app);
   const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
   const allowedOrigins = buildAllowedOriginsSet();
@@ -167,8 +169,14 @@ async function startServer() {
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: hmrDisabled ? false : { server: httpServer },
+        ws: { server: httpServer },
+        allowedHosts: true,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -198,12 +206,23 @@ async function startServer() {
     );
 
     // Do not serve SPA index.html for missing static files under /assets or explicit asset extensions
+    const portalMode = (process.env.PORTAL_MODE || 'all').trim().toLowerCase();
+    const adminPortalUrl = (process.env.ADMIN_PORTAL_URL || '').trim();
+
     app.get('*', (req, res) => {
       if (
         req.path.startsWith('/assets/') ||
         /\.(?:js|mjs|css|map|png|jpg|jpeg|webp|svg|ico|woff2?|json)$/i.test(req.path)
       ) {
         res.status(404).send('Asset not found.');
+        return;
+      }
+      if (portalMode === 'public' && (req.path === '/admin' || req.path.startsWith('/admin/') || req.path === '/login')) {
+        if (adminPortalUrl) {
+          res.redirect(302, adminPortalUrl);
+          return;
+        }
+        res.status(404).send('Admin Portal is hosted as a separate deployment target.');
         return;
       }
       res.setHeader('Cache-Control', 'no-cache');
@@ -235,7 +254,7 @@ async function startServer() {
     }
   });
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
+  const server = httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(
       `KONVA Web & Admin Portal listening on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'})`
     );

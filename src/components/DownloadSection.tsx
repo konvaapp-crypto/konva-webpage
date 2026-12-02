@@ -171,30 +171,30 @@ export function DownloadSection({
   const isAvailable = Boolean(data?.available && release);
 
   const cardBody = (
-    <div className="space-y-5 sm:space-y-7">
-      {/* Thumb-Friendly Platform Toggle Switcher (Android vs iPhone) */}
+    <div className="space-y-6 sm:space-y-8">
+      {/* Frosted Glass Platform Toggle Switcher (Android vs iPhone) */}
       <div className="flex justify-center">
         <div
           role="tablist"
           aria-label="Choose device platform"
-          className="w-full max-w-md sm:w-auto grid grid-cols-2 sm:inline-flex p-1.5 rounded-2xl bg-[#13142C] border border-white/10 gap-1.5"
+          className="w-full max-w-md sm:w-auto grid grid-cols-2 sm:inline-flex p-1.5 rounded-2xl konva-obsidian-glass gap-1.5"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activePlatform === 'android'}
             onClick={() => setActivePlatform('android')}
-            className={`min-h-[48px] px-3 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#20DDFB] ${
+            className={`min-h-[48px] px-4 sm:px-6 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
               activePlatform === 'android'
-                ? 'bg-gradient-to-r from-[#762EFF] to-[#E52DEB] text-white shadow-lg'
-                : 'text-slate-300 hover:text-white hover:bg-white/5'
+                ? 'konva-gold-btn'
+                : 'text-zinc-300 hover:text-white hover:bg-white/5'
             }`}
           >
             <AndroidLogoIcon className="w-4 h-4 shrink-0" />
             <span>Android</span>
             <span
               className={`text-[10px] font-medium ${
-                activePlatform === 'android' ? 'text-white/90' : 'text-emerald-400'
+                activePlatform === 'android' ? 'text-black/80' : 'text-emerald-400'
               }`}
             >
               · {isAvailable ? 'Live' : 'APK'}
@@ -206,50 +206,50 @@ export function DownloadSection({
             role="tab"
             aria-selected={activePlatform === 'iphone'}
             onClick={() => setActivePlatform('iphone')}
-            className={`min-h-[48px] px-3 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#20DDFB] ${
+            className={`min-h-[48px] px-4 sm:px-6 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
               activePlatform === 'iphone'
-                ? 'bg-gradient-to-r from-[#762EFF] to-[#E52DEB] text-white shadow-lg'
-                : 'text-slate-300 hover:text-white hover:bg-white/5'
+                ? 'konva-gold-btn'
+                : 'text-zinc-300 hover:text-white hover:bg-white/5'
             }`}
           >
             <AppleLogoIcon className="w-4 h-4 shrink-0" />
             <span>iPhone</span>
             <span
               className={`text-[10px] font-medium ${
-                activePlatform === 'iphone' ? 'text-white/90' : 'text-[#E52DEB]'
+                activePlatform === 'iphone' ? 'text-black/80' : 'text-[#E6C667]'
               }`}
             >
-              · Soon
+              · Coming Soon
             </span>
           </button>
         </div>
       </div>
 
-      {/* Active Platform Card */}
+      {/* Active Glass Platform Card */}
       {activePlatform === 'android' ? (
         <div
           role="tabpanel"
           aria-label="Android APK download"
-          className="max-w-2xl mx-auto konva-panel rounded-2xl p-5 sm:p-8 flex flex-col justify-between gap-5 sm:gap-6 border border-[#20DDFB]/25"
+          className="max-w-2xl mx-auto konva-obsidian-glass-gold rounded-3xl p-6 sm:p-9 flex flex-col justify-between gap-6"
         >
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
               <div className="flex items-center gap-3.5">
-                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#20DDFB]/15 text-[#20DDFB] flex items-center justify-center shrink-0">
+                <div className="w-12 h-12 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#F0D788] flex items-center justify-center shrink-0">
                   <AndroidLogoIcon className="w-6 h-6" />
                 </div>
                 <div>
                   <h3 className="font-display text-xl sm:text-2xl font-bold text-white">
                     KONVA for Android
                   </h3>
-                  <div className="text-xs font-medium text-slate-400">
+                  <div className="text-xs font-medium text-zinc-400">
                     Official Signed APK · Direct Phone Install
                   </div>
                 </div>
               </div>
               <span
                 className={`text-xs font-semibold tracking-wide self-start sm:self-auto shrink-0 ${
-                  isAvailable ? 'text-emerald-400' : 'text-amber-300'
+                  isAvailable ? 'text-emerald-400' : 'text-[#E6C667]'
                 }`}
               >
                 {loading ? 'CHECKING...' : isAvailable ? 'AVAILABLE NOW' : 'RELEASE PENDING'}
@@ -271,58 +271,58 @@ export function DownloadSection({
               <div className="space-y-4">
                 <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 text-xs border-y border-white/10 py-4">
                   <div>
-                    <dt className="text-slate-400">Version</dt>
+                    <dt className="text-zinc-400">Version</dt>
                     <dd className="font-mono font-semibold text-white mt-0.5">
                       v{release.versionName} ({release.versionCode})
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-400">File Size</dt>
+                    <dt className="text-zinc-400">File Size</dt>
                     <dd className="font-mono font-semibold text-white mt-0.5">
                       {formatFileSize(release.fileSizeBytes)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-400">Released</dt>
-                    <dd className="font-mono text-slate-200 mt-0.5">
+                    <dt className="text-zinc-400">Released</dt>
+                    <dd className="font-mono text-zinc-200 mt-0.5">
                       {formatReleaseDate(release.publishedAt)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-400">Android</dt>
-                    <dd className="text-slate-200 mt-0.5">{release.minAndroidVersion}</dd>
+                    <dt className="text-zinc-400">Android</dt>
+                    <dd className="text-zinc-200 mt-0.5">{release.minAndroidVersion}</dd>
                   </div>
                 </dl>
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-400 flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#20DDFB]" />
+                    <span className="text-zinc-400 flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#E6C667]" />
                       <span>SHA-256 Verification</span>
                     </span>
                     {release.sha256 && (
                       <button
                         type="button"
                         onClick={() => handleCopySha(release.sha256)}
-                        className="min-h-[34px] px-2.5 rounded-lg text-[11px] font-medium text-[#20DDFB] hover:text-white hover:bg-white/5 inline-flex items-center gap-1.5"
+                        className="min-h-[34px] px-2.5 rounded-lg text-[11px] font-medium text-[#E6C667] hover:text-white hover:bg-white/5 inline-flex items-center gap-1.5"
                       >
                         {copiedSha ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copiedSha ? 'Copied' : 'Copy Hash'}</span>
                       </button>
                     )}
                   </div>
-                  <div className="p-2.5 rounded-lg bg-[#0D0D20] border border-white/10 font-mono text-[11px] text-slate-300 break-all">
+                  <div className="p-3 rounded-xl bg-black/55 border border-white/10 font-mono text-[11px] text-zinc-300 break-all">
                     {release.sha256 || 'Verified via Supabase release manifest'}
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="p-4 rounded-xl bg-[#0D0D20] border border-white/10 space-y-2 text-xs">
-                <div className="font-semibold text-amber-300 flex items-center gap-2">
+              <div className="p-4 rounded-2xl bg-black/50 border border-white/10 space-y-2 text-xs">
+                <div className="font-semibold text-[#F0D788] flex items-center gap-2">
                   <Info className="w-4 h-4 shrink-0" />
                   <span>No Published Stable APK Available Yet</span>
                 </div>
-                <p className="text-slate-300 leading-relaxed">
+                <p className="text-zinc-300 leading-relaxed">
                   {data?.message ||
                     'A verified, release-signed Android APK has not been published to Supabase Storage yet. Once published by an authorized KONVA administrator, it will appear here automatically.'}
                 </p>
@@ -357,7 +357,7 @@ export function DownloadSection({
                 type="button"
                 disabled={downloading}
                 onClick={handleDownloadApk}
-                className="w-full min-h-[54px] py-3.5 px-5 rounded-xl text-sm sm:text-base font-semibold text-white konva-primary-btn inline-flex items-center justify-center gap-2.5 disabled:opacity-50"
+                className="w-full min-h-[54px] py-3.5 px-5 rounded-xl text-sm sm:text-base font-semibold konva-gold-btn inline-flex items-center justify-center gap-2.5 disabled:opacity-50"
               >
                 <Download className="w-5 h-5" />
                 <span>
@@ -367,41 +367,41 @@ export function DownloadSection({
                 </span>
               </button>
             ) : (
-              <div className="w-full min-h-[50px] py-3.5 px-4 rounded-xl text-xs font-medium text-slate-400 bg-[#0D0D20] border border-white/10 flex items-center justify-center text-center">
+              <div className="w-full min-h-[50px] py-3.5 px-4 rounded-xl text-xs font-medium text-zinc-400 bg-black/50 border border-white/10 flex items-center justify-center text-center">
                 Android APK Download Unavailable Until Signed Release Is Published
               </div>
             )}
 
             {/* Inline Quick Install Guide for Phone Users */}
-            <div className="rounded-xl bg-[#0D0D20]/70 border border-white/10 overflow-hidden">
+            <div className="rounded-xl bg-black/45 border border-white/10 overflow-hidden">
               <button
                 type="button"
                 onClick={() => setGuideOpen((v) => !v)}
                 aria-expanded={guideOpen}
-                className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between text-xs font-medium text-slate-300 hover:text-white transition-colors"
+                className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between text-xs font-medium text-zinc-300 hover:text-white transition-colors"
               >
                 <span className="flex items-center gap-2">
-                  <Smartphone className="w-3.5 h-3.5 text-[#20DDFB]" />
+                  <Smartphone className="w-3.5 h-3.5 text-[#E6C667]" />
                   <span>Quick Phone Install Guide (3 steps)</span>
                 </span>
                 <ChevronDown
-                  className={`w-4 h-4 text-slate-400 transition-transform ${
+                  className={`w-4 h-4 text-zinc-400 transition-transform ${
                     guideOpen ? 'rotate-180' : ''
                   }`}
                 />
               </button>
               {guideOpen && (
-                <ol className="px-4 pb-3.5 pt-1 space-y-2 text-xs text-slate-300 border-t border-white/10">
+                <ol className="px-4 pb-3.5 pt-2 space-y-2 text-xs text-zinc-300 border-t border-white/10">
                   <li>
-                    <strong className="text-[#20DDFB] font-mono mr-1.5">1.</strong>
+                    <strong className="text-[#E6C667] font-mono mr-1.5">1.</strong>
                     Tap <strong>DOWNLOAD APK</strong> above to save the signed package to your phone.
                   </li>
                   <li>
-                    <strong className="text-[#20DDFB] font-mono mr-1.5">2.</strong>
+                    <strong className="text-[#E6C667] font-mono mr-1.5">2.</strong>
                     Open the file from your browser notification or <strong>Downloads</strong> app.
                   </li>
                   <li>
-                    <strong className="text-[#20DDFB] font-mono mr-1.5">3.</strong>
+                    <strong className="text-[#E6C667] font-mono mr-1.5">3.</strong>
                     Allow installs from this browser if Android asks, then tap{' '}
                     <strong>Install</strong>.
                   </li>
@@ -409,8 +409,8 @@ export function DownloadSection({
               )}
             </div>
 
-            <p className="text-[11px] text-slate-400 text-center">
-              Free download · No account required · Verified signed APK
+            <p className="text-[11px] text-zinc-400 text-center">
+              Free download · No website account required · Verified signed Android APK
             </p>
           </div>
         </div>
@@ -418,36 +418,36 @@ export function DownloadSection({
         <div
           role="tabpanel"
           aria-label="iPhone iOS status"
-          className="max-w-2xl mx-auto konva-panel rounded-2xl p-5 sm:p-8 flex flex-col justify-between gap-5 sm:gap-6 border border-[#E52DEB]/25"
+          className="max-w-2xl mx-auto konva-obsidian-glass rounded-3xl p-6 sm:p-9 flex flex-col justify-between gap-6 border border-white/15"
         >
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
               <div className="flex items-center gap-3.5">
-                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-white/10 text-white flex items-center justify-center shrink-0">
+                <div className="w-12 h-12 rounded-2xl bg-white/10 border border-white/15 text-white flex items-center justify-center shrink-0">
                   <AppleLogoIcon className="w-6 h-6" />
                 </div>
                 <div>
                   <h3 className="font-display text-xl sm:text-2xl font-bold text-white">
                     KONVA for iPhone
                   </h3>
-                  <div className="text-xs font-medium text-slate-400">Apple iOS Application</div>
+                  <div className="text-xs font-medium text-zinc-400">Apple iOS Application</div>
                 </div>
               </div>
-              <span className="text-xs font-semibold tracking-wide text-[#E52DEB] self-start sm:self-auto shrink-0">
+              <span className="text-xs font-semibold tracking-wide text-[#E6C667] self-start sm:self-auto shrink-0">
                 COMING SOON
               </span>
             </div>
 
             <div className="space-y-3.5 border-y border-white/10 py-5">
               <p className="text-base font-medium text-white">KONVA for iPhone is on its way.</p>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
                 Our team at Prestech Innovation is preparing the native iOS experience for Apple
                 devices. Using an Android phone? Switch the toggle above to <strong>Android</strong>{' '}
                 to download today.
               </p>
-              <div className="flex items-center gap-2.5 text-xs text-slate-400 pt-1">
-                <Smartphone className="w-4 h-4 text-[#762EFF] shrink-0" />
-                <span>Native iOS App Store release planned — no sideload package required.</span>
+              <div className="flex items-center gap-2.5 text-xs text-zinc-400 pt-1">
+                <Smartphone className="w-4 h-4 text-[#E6C667] shrink-0" />
+                <span>Native iOS App Store release planned — Coming Soon.</span>
               </div>
             </div>
           </div>
@@ -455,14 +455,14 @@ export function DownloadSection({
           <div className="pt-1 space-y-3">
             <div
               aria-disabled="true"
-              className="w-full min-h-[52px] py-3.5 px-5 rounded-xl text-sm font-semibold text-slate-300 bg-[#0D0D20] border border-white/15 flex items-center justify-center text-center select-none"
+              className="w-full min-h-[52px] py-3.5 px-5 rounded-xl text-sm font-semibold text-zinc-300 bg-black/55 border border-white/15 flex items-center justify-center text-center select-none"
             >
               Coming Soon for iPhone
             </div>
             <button
               type="button"
               onClick={() => setActivePlatform('android')}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-semibold text-[#20DDFB] bg-[#13142C] hover:bg-white/5 border border-white/10 transition-colors"
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-semibold text-[#F0D788] konva-glass-btn transition-colors"
             >
               Switch to Android APK Download
             </button>
@@ -472,13 +472,13 @@ export function DownloadSection({
 
       {/* Sticky Bottom Thumb Bar on Phones when Android APK is Ready */}
       {showStickyMobileBar && activePlatform === 'android' && isAvailable && release && (
-        <div className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0D0D20]/95 backdrop-blur-xl border-t border-white/15 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl">
+        <div className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-[#060609]/92 backdrop-blur-2xl border-t border-[#D4AF37]/30 px-4 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] shadow-2xl">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-xs font-semibold text-white truncate">
                 KONVA v{release.versionName}
               </div>
-              <div className="text-[11px] text-slate-400 font-mono">
+              <div className="text-[11px] text-zinc-400 font-mono">
                 Android APK · {formatFileSize(release.fileSizeBytes)}
               </div>
             </div>
@@ -486,7 +486,7 @@ export function DownloadSection({
               type="button"
               disabled={downloading}
               onClick={handleDownloadApk}
-              className="min-h-[46px] px-5 py-2.5 rounded-xl text-xs font-semibold text-white konva-primary-btn inline-flex items-center gap-2 shrink-0 disabled:opacity-50"
+              className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-semibold konva-gold-btn inline-flex items-center gap-2 shrink-0 disabled:opacity-50"
             >
               <Download className="w-4 h-4" />
               <span>{downloading ? 'Preparing...' : 'Download APK'}</span>
@@ -502,14 +502,17 @@ export function DownloadSection({
   }
 
   return (
-    <section id="download" className="py-14 sm:py-24 px-4 sm:px-8">
-      <div className="w-full max-w-6xl mx-auto space-y-7 sm:space-y-10">
-        <div className="text-center max-w-2xl mx-auto space-y-2.5 sm:space-y-3">
-          <h2 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white text-balance">
+    <section id="download" className="py-16 sm:py-24 px-4 sm:px-8">
+      <div className="w-full max-w-6xl mx-auto space-y-8 sm:space-y-10">
+        <div className="text-center max-w-2xl mx-auto space-y-3">
+          <div className="text-xs font-medium tracking-wider uppercase text-[#E6C667]">
+            Official Distribution
+          </div>
+          <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white text-balance">
             YOUR NEXT CONNECTION STARTS HERE.
           </h2>
-          <p className="text-sm sm:text-base text-slate-300">
-            Select Android or iPhone below to download KONVA on your device.
+          <p className="text-sm sm:text-base text-zinc-300">
+            Download KONVA directly for Android today, or view iPhone availability below.
           </p>
         </div>
 

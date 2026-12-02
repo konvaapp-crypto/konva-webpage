@@ -1,309 +1,431 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Clock,
+  ChevronLeft,
+  ChevronRight,
   Eye,
-  Lock,
   Maximize2,
-  MessageCircle,
-  Send,
-  ShieldAlert,
-  Sparkles,
-  UserCheck,
+  Pause,
+  Play,
   X,
 } from 'lucide-react';
 
 export interface PreviewScreen {
   id: string;
+  slideNumber: string;
   title: string;
+  category: string;
   subtitle: string;
   description: string;
-  badgeText: string;
-  accent: string;
+  availabilityLabel: string;
+  screenshotSrc: string;
 }
 
-export const ILLUSTRATIVE_SCREENS: PreviewScreen[] = [
+export const KONVA_SHOWCASE_SCREENS: PreviewScreen[] = [
   {
     id: 'feed',
-    title: 'Social Feed & Expression',
-    subtitle: 'Open & anonymous community expression',
+    slideNumber: '01',
+    title: 'Home & Social Feed',
+    category: 'Social Stream',
+    subtitle: 'Open posts, Stories & community moments',
     description:
-      'Share updates, media posts, and reactions with your network—supporting both verified profile posts and anonymous expression where supported.',
-    badgeText: 'Illustrative UI Mockup',
-    accent: '#20DDFB',
+      'Browse the KONVA feed with Stories across the top, visual creator updates, and community reactions in a dark obsidian interface.',
+    availabilityLabel: 'Operational · Android App Showcase',
+    screenshotSrc: '/assets/aistudio/01_home_feed_95c7ba14.png',
   },
   {
-    id: 'hidie',
-    title: 'HIDIE Anonymous Drop',
-    subtitle: 'KONVA in-app or explicit WhatsApp delivery',
+    id: 'profile',
+    slideNumber: '02',
+    title: 'User Profiles',
+    category: 'Identity & Spaces',
+    subtitle: 'Personal handle, posts, media & liked drops',
     description:
-      'Send anonymous prompts inside KONVA or explicitly choose WhatsApp delivery. Unregistered recipients cannot access KONVA post comments.',
-    badgeText: 'Illustrative UI Mockup',
-    accent: '#E52DEB',
+      'Customize your KONVA identity with a verified profile frame, organized media tabs, and follower connections.',
+    availabilityLabel: 'Operational · Android App Showcase',
+    screenshotSrc: '/assets/aistudio/02_user_profile_17515866.png',
   },
   {
     id: 'k10',
-    title: 'K10 Private Messaging',
-    subtitle: '6-hour disappearance window',
+    slideNumber: '03',
+    title: 'Private Messaging (K10)',
+    category: 'Ephemeral Chat',
+    subtitle: 'Direct inbox with 6-hour disappearance rule',
     description:
-      'Private one-to-one threads engineered with an automatic 6-hour disappearance window after the last conversation activity.',
-    badgeText: 'Illustrative UI Mockup',
-    accent: '#762EFF',
+      'Connect privately in direct K10 message threads engineered to automatically disappear 6 hours after last conversation activity.',
+    availabilityLabel: 'Operational · 6h Auto-Disappearance',
+    screenshotSrc: '/assets/aistudio/03_private_messages_125619d2.png',
+  },
+  {
+    id: 'voice-video',
+    slideNumber: '04',
+    title: 'Video & Voice Interactions',
+    category: 'Media & Calling',
+    subtitle: 'Audio/video drops live · Live calls in development',
+    description:
+      'Recorded audio drops and video reels are active across KONVA today; real-time voice and video calling inside private threads is coming soon.',
+    availabilityLabel: 'Media Drops Live · Live Calling Coming Soon',
+    screenshotSrc: '/assets/aistudio/04_video_call_a8e31c23.png',
+  },
+  {
+    id: 'creator-mode',
+    slideNumber: '05',
+    title: 'Creator Mode (18+)',
+    category: 'Verified Creators',
+    subtitle: 'Strictly verified 18+ creator access',
+    description:
+      'Unlock adult-only creator tools with verified 18+ eligibility controls, live creator drops, and community governance.',
+    availabilityLabel: '18+ Age-Restricted · Operational',
+    screenshotSrc: '/assets/aistudio/05_creator_mode_18_plus_3e885577.png',
   },
   {
     id: 'plug',
-    title: 'Plug (18+ Creators)',
-    subtitle: 'Verified adult creator experiences',
+    slideNumber: '06',
+    title: 'Plug & Creator Content',
+    category: 'Plug Media',
+    subtitle: 'Curated photos, videos & subscriber drops',
     description:
-      'Dedicated creator showcase strictly restricted to verified 18+ adults, supporting exclusive drops and subscriptions.',
-    badgeText: 'Illustrative UI Mockup · 18+ Only',
-    accent: '#E52DEB',
+      'Explore dedicated Plug creator galleries filtered across photos and videos for verified adult subscribers.',
+    availabilityLabel: '18+ Age-Restricted · Operational',
+    screenshotSrc: '/assets/aistudio/06_plug_and_creator_ed0523b0.png',
+  },
+  {
+    id: 'hidie',
+    slideNumber: '07',
+    title: 'Anonymous Mode (HIDIE)',
+    category: 'Anonymous Prompts',
+    subtitle: 'Chat, share & route prompts your way',
+    description:
+      'Deliver anonymous HIDIE notes inside KONVA or explicitly opt in to WhatsApp delivery. Unregistered recipients cannot view post comments.',
+    availabilityLabel: 'Operational · Explicit Delivery Choice',
+    screenshotSrc: '/assets/aistudio/07_anonymous_mode_363ee1f7.png',
+  },
+  {
+    id: 'communities',
+    slideNumber: '08',
+    title: 'Communities & Discovery',
+    category: 'Discovery Circles',
+    subtitle: 'Search & join shared interest rooms',
+    description:
+      'Discover music, gaming, travel, and cultural circles built around open expression and shared conversations.',
+    availabilityLabel: 'Operational · Android App Showcase',
+    screenshotSrc: '/assets/aistudio/08_communities_3db194f4.png',
+  },
+  {
+    id: 'splash',
+    slideNumber: '09',
+    title: 'KONVA Launch Experience',
+    category: 'Connect · Belong',
+    subtitle: 'A platform by Prestech Innovation',
+    description:
+      'Welcome to KONVA—crafted in deep obsidian and brushed gold for modern social connection and private expression.',
+    availabilityLabel: 'KONVA Brand Showcase',
+    screenshotSrc: '/assets/aistudio/09_konva_splash_screen_a7120961.png',
   },
 ];
 
-function MockupScreenCanvas({ screenId }: { screenId: string }) {
-  if (screenId === 'hidie') {
-    return (
-      <div className="space-y-3 text-left">
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
-          <span className="font-semibold text-white flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-[#E52DEB]" />
-            HIDIE Composer
-          </span>
-          <span>Anonymous Mode</span>
-        </div>
-        <div className="p-3.5 rounded-xl bg-gradient-to-br from-[#762EFF]/25 to-[#E52DEB]/20 border border-[#E52DEB]/35 space-y-2">
-          <div className="text-[11px] text-slate-300">Prompt to @amara.k</div>
-          <div className="text-xs text-white font-medium leading-relaxed">
-            “Your late-night studio visual series is inspiring—keep sharing!”
-          </div>
-        </div>
-        <div className="space-y-2 pt-1">
-          <div className="text-[11px] text-slate-400">Select Delivery Channel</div>
-          <div className="p-2.5 rounded-lg bg-[#0D0D20] border border-[#20DDFB]/40 flex items-center justify-between text-[11px]">
-            <span className="text-white font-medium">KONVA In-App Inbox</span>
-            <span className="text-[#20DDFB]">Selected</span>
-          </div>
-          <div className="p-2.5 rounded-lg bg-[#0D0D20]/60 border border-white/10 flex items-center justify-between text-[11px]">
-            <span className="text-slate-300">WhatsApp (Explicit Choice)</span>
-            <span className="text-slate-400">Opt-in only</span>
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5 text-[10px] text-slate-400 pt-1">
-          <Lock className="w-3 h-3 text-[#20DDFB]" />
-          <span>Comments hidden from unregistered recipients</span>
-        </div>
-      </div>
-    );
-  }
-
-  if (screenId === 'k10') {
-    return (
-      <div className="space-y-3 text-left">
-        <div className="flex items-center justify-between text-[11px]">
-          <span className="font-semibold text-white flex items-center gap-1.5">
-            <MessageCircle className="w-3.5 h-3.5 text-[#762EFF]" />
-            K10 Private Chat
-          </span>
-          <span className="font-mono text-[#20DDFB] flex items-center gap-1">
-            <Clock className="w-3 h-3" />
-            05:42:18
-          </span>
-        </div>
-        <div className="space-y-2">
-          <div className="max-w-[82%] p-2.5 rounded-xl rounded-tl-sm bg-[#1F2142] text-xs text-slate-100">
-            Are you joining the Accra visual drop tonight?
-          </div>
-          <div className="ml-auto max-w-[82%] p-2.5 rounded-xl rounded-tr-sm bg-gradient-to-r from-[#762EFF] to-[#E52DEB] text-xs text-white">
-            Yes! Sending the preview clip right now.
-          </div>
-          <div className="max-w-[82%] p-2.5 rounded-xl rounded-tl-sm bg-[#1F2142] text-xs text-slate-100">
-            Timer resets 6 hours after our last message.
-          </div>
-        </div>
-        <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
-          <span>6h auto-disappearance active</span>
-          <Send className="w-3.5 h-3.5 text-[#20DDFB]" />
-        </div>
-      </div>
-    );
-  }
-
-  if (screenId === 'plug') {
-    return (
-      <div className="space-y-3 text-left">
-        <div className="flex items-center justify-between text-[11px]">
-          <span className="font-semibold text-white flex items-center gap-1.5">
-            <UserCheck className="w-3.5 h-3.5 text-[#E52DEB]" />
-            Plug Creator Studio
-          </span>
-          <span className="text-[#E52DEB] font-semibold">18+ Verified</span>
-        </div>
-        <div className="p-3.5 rounded-xl bg-[#0D0D20] border border-white/10 space-y-2">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-xs font-semibold text-white">Verified Creator Drop</div>
-              <div className="text-[11px] text-slate-400">Age-restricted 18+ experience</div>
-            </div>
-            <ShieldAlert className="w-4 h-4 text-[#E52DEB]" />
-          </div>
-          <div className="h-16 rounded-lg bg-gradient-to-br from-[#762EFF]/35 via-[#17172C] to-[#E52DEB]/30 border border-white/10 flex items-center justify-center text-[11px] text-slate-200">
-            Subscriber-Exclusive Media Showcase
-          </div>
-          <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-            <span>Adult Verification Required</span>
-            <span className="text-[#20DDFB]">Explore</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-3 text-left">
-      <div className="flex items-center justify-between text-[11px] text-slate-400">
-        <span className="font-semibold text-white">KONVA Social Feed</span>
-        <span className="text-[#20DDFB]">Stories · Moments</span>
-      </div>
-      <div className="flex items-center gap-2.5 overflow-hidden py-1">
-        {['Your Story', 'Amara', 'Kofi', 'Zuri'].map((name, i) => (
-          <div key={name} className="flex flex-col items-center gap-1 shrink-0">
-            <div
-              className={`w-9 h-9 rounded-full p-[2px] ${
-                i === 0
-                  ? 'bg-white/20'
-                  : 'bg-gradient-to-tr from-[#20DDFB] via-[#762EFF] to-[#E52DEB]'
-              }`}
-            >
-              <div className="w-full h-full rounded-full bg-[#17172C] flex items-center justify-center text-[10px] font-semibold text-white">
-                {name[0]}
-              </div>
-            </div>
-            <span className="text-[10px] text-slate-400">{name}</span>
-          </div>
-        ))}
-      </div>
-      <div className="p-3 rounded-xl bg-[#0D0D20] border border-white/10 space-y-2">
-        <div className="flex items-center justify-between text-[11px]">
-          <span className="font-semibold text-white">@kofi.mensah</span>
-          <span className="text-slate-500">Moments</span>
-        </div>
-        <p className="text-xs text-slate-200 leading-relaxed">
-          Midnight sound design session going live on KONVA Feed and Stories.
-        </p>
-        <div className="flex items-center gap-4 text-[10px] text-slate-400 pt-1">
-          <span>React</span>
-          <span>Reply</span>
-          <span className="text-[#20DDFB]">Share Moment</span>
-        </div>
-      </div>
-    </div>
-  );
-}
+export const ILLUSTRATIVE_SCREENS = KONVA_SHOWCASE_SCREENS;
 
 export function PhoneMockupFrame({
   screenId,
+  screenshotSrc,
+  title,
   onExpand,
 }: {
   screenId: string;
+  screenshotSrc?: string | null;
+  title?: string;
   onExpand?: () => void;
 }) {
-  return (
-    <div className="relative mx-auto w-full max-w-[300px] rounded-[2.2rem] p-2.5 bg-gradient-to-b from-white/18 via-white/8 to-white/5 shadow-2xl">
-      <div className="rounded-[1.8rem] bg-[#13142C] border border-white/10 overflow-hidden">
-        {/* Top Phone Notch */}
-        <div className="pt-3 pb-2 px-5 flex items-center justify-between border-b border-white/5">
-          <span className="text-[10px] font-mono text-slate-400">KONVA</span>
-          <div className="w-16 h-1.5 rounded-full bg-white/15" />
-          {onExpand ? (
-            <button
-              type="button"
-              onClick={onExpand}
-              className="text-slate-400 hover:text-white transition-colors"
-              aria-label="Expand preview"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-          ) : (
-            <span className="w-3.5" />
-          )}
-        </div>
+  const matched = KONVA_SHOWCASE_SCREENS.find((s) => s.id === screenId);
+  const resolvedSrc = screenshotSrc ?? matched?.screenshotSrc ?? KONVA_SHOWCASE_SCREENS[0].screenshotSrc;
+  const resolvedTitle = title || matched?.title || 'KONVA Mobile Screen';
 
-        {/* Screen Body */}
-        <div className="p-4 min-h-[275px] flex flex-col justify-between">
-          <MockupScreenCanvas screenId={screenId} />
-          <div className="pt-3 mt-3 border-t border-white/10 flex items-center justify-between text-[10px] text-slate-500">
-            <span>Illustrative Interface Preview</span>
-            <span className="text-[#20DDFB]">KONVA App</span>
-          </div>
-        </div>
+  return (
+    <div className="relative mx-auto w-full max-w-[270px] sm:max-w-[290px] rounded-[2rem] p-2 konva-obsidian-glass-gold shadow-[0_28px_64px_-22px_rgba(0,0,0,0.95)] group">
+      <div className="relative rounded-[1.55rem] overflow-hidden bg-[#040406] border border-white/10 aspect-[9/16]">
+        <img
+          src={resolvedSrc}
+          alt={resolvedTitle}
+          className="w-full h-full object-contain bg-[#040406] select-none transition-transform duration-500 group-hover:scale-[1.02]"
+        />
+
+        {/* Subtle inner specular reflection at top edge */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[1.55rem] ring-1 ring-inset ring-white/10"
+        />
+
+        {onExpand && (
+          <button
+            type="button"
+            onClick={onExpand}
+            className="absolute top-3 right-3 p-2 rounded-xl bg-black/65 backdrop-blur-md border border-[#D4AF37]/35 text-zinc-200 hover:text-[#F0D788] hover:border-[#D4AF37] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+            aria-label={`Enlarge ${resolvedTitle}`}
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-export function ApplicationPreviewShowcase() {
-  const [selectedId, setSelectedId] = useState<string>('feed');
-  const [lightboxScreen, setLightboxScreen] = useState<PreviewScreen | null>(null);
+export function KonvaShowcaseGallery() {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [isAutoPlaying, setIsAutoPlaying] = useState(true);
+  const [isHoverPaused, setIsHoverPaused] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
-  const selected =
-    ILLUSTRATIVE_SCREENS.find((s) => s.id === selectedId) || ILLUSTRATIVE_SCREENS[0];
+  const goToSlide = useCallback((index: number) => {
+    const wrapped =
+      ((index % KONVA_SHOWCASE_SCREENS.length) + KONVA_SHOWCASE_SCREENS.length) %
+      KONVA_SHOWCASE_SCREENS.length;
+    setActiveIndex(wrapped);
+    const el = scrollRef.current;
+    if (!el) return;
+    const child = el.children[wrapped] as HTMLElement | undefined;
+    if (child) {
+      el.scrollTo({
+        left: child.offsetLeft - Math.max(0, (el.clientWidth - child.clientWidth) / 2),
+        behavior: 'smooth',
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAutoPlaying || isHoverPaused || lightboxIndex !== null) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) return;
+
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => {
+        const next = (prev + 1) % KONVA_SHOWCASE_SCREENS.length;
+        const el = scrollRef.current;
+        const child = el?.children[next] as HTMLElement | undefined;
+        if (el && child) {
+          el.scrollTo({
+            left: child.offsetLeft - Math.max(0, (el.clientWidth - child.clientWidth) / 2),
+            behavior: 'smooth',
+          });
+        }
+        return next;
+      });
+    }, 4500);
+
+    return () => window.clearInterval(timer);
+  }, [isAutoPlaying, isHoverPaused, lightboxIndex]);
+
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxIndex(null);
+      } else if (e.key === 'ArrowRight') {
+        setLightboxIndex((prev) =>
+          prev === null ? null : (prev + 1) % KONVA_SHOWCASE_SCREENS.length
+        );
+      } else if (e.key === 'ArrowLeft') {
+        setLightboxIndex((prev) =>
+          prev === null
+            ? null
+            : (prev - 1 + KONVA_SHOWCASE_SCREENS.length) % KONVA_SHOWCASE_SCREENS.length
+        );
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxIndex]);
+
+  const activeScreen = KONVA_SHOWCASE_SCREENS[activeIndex];
+  const lightboxScreen =
+    lightboxIndex !== null ? KONVA_SHOWCASE_SCREENS[lightboxIndex] : null;
 
   return (
-    <div className="space-y-6 sm:space-y-8">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center">
-        {/* Screen Selector List (Compact 2x2 on phones, detailed cards on desktop) */}
-        <div className="lg:col-span-6 grid grid-cols-2 lg:grid-cols-1 gap-2.5 sm:gap-3">
-          {ILLUSTRATIVE_SCREENS.map((screen) => {
-            const active = screen.id === selected.id;
+    <div
+      className="space-y-7"
+      onMouseEnter={() => setIsHoverPaused(true)}
+      onMouseLeave={() => setIsHoverPaused(false)}
+    >
+      {/* Interactive Slideshow Controls & Quick Screen Selector */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div
+          role="tablist"
+          aria-label="KONVA experience screens"
+          className="flex flex-wrap items-center gap-2"
+        >
+          {KONVA_SHOWCASE_SCREENS.map((screen, idx) => {
+            const active = idx === activeIndex;
             return (
               <button
                 key={screen.id}
                 type="button"
-                onClick={() => setSelectedId(screen.id)}
-                className={`w-full text-left p-3.5 sm:p-5 rounded-xl border transition-all ${
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setIsAutoPlaying(false);
+                  goToSlide(idx);
+                }}
+                className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
                   active
-                    ? 'bg-[#17172C] border-[#20DDFB]/50 shadow-lg'
-                    : 'bg-[#13142C]/70 border-white/8 hover:border-white/20'
+                    ? 'konva-gold-btn font-semibold'
+                    : 'konva-obsidian-glass text-zinc-300 hover:text-white hover:border-[#D4AF37]/40'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="font-display text-sm sm:text-base font-semibold text-white">
-                    {screen.title}
-                  </div>
-                  <span className="hidden sm:inline text-[11px] text-slate-400">
-                    {screen.badgeText}
-                  </span>
-                </div>
-                <div className="text-[11px] sm:text-xs text-[#20DDFB] mt-0.5 line-clamp-1">
-                  {screen.subtitle}
-                </div>
-                <p className="hidden lg:block text-xs text-slate-300 mt-2 leading-relaxed">
-                  {screen.description}
-                </p>
+                <span className="font-mono mr-1.5 opacity-75">{screen.slideNumber}</span>
+                {screen.title}
               </button>
             );
           })}
         </div>
 
-        {/* Interactive Phone Mockup + Lightbox Trigger */}
-        <div className="lg:col-span-6 flex flex-col items-center gap-4">
-          <PhoneMockupFrame
-            screenId={selected.id}
-            onExpand={() => setLightboxScreen(selected)}
-          />
+        <div className="flex items-center gap-2 shrink-0 self-start lg:self-auto">
           <button
             type="button"
-            onClick={() => setLightboxScreen(selected)}
-            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium text-slate-200 bg-[#17172C] hover:bg-[#1F1F3A] border border-white/10 transition-colors"
+            onClick={() => setIsAutoPlaying((v) => !v)}
+            className="h-10 px-3.5 rounded-xl konva-glass-btn text-xs font-medium text-zinc-200 hover:text-white inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+            aria-label={isAutoPlaying ? 'Pause slideshow' : 'Play slideshow'}
           >
-            <Eye className="w-3.5 h-3.5 text-[#20DDFB]" />
-            <span>Open Larger Preview</span>
+            {isAutoPlaying ? (
+              <>
+                <Pause className="w-3.5 h-3.5 text-[#E6C667]" />
+                <span>Pause</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3.5 h-3.5 text-[#E6C667]" />
+                <span>Auto-Slide</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsAutoPlaying(false);
+              goToSlide(activeIndex - 1);
+            }}
+            className="w-10 h-10 rounded-xl konva-glass-btn text-zinc-200 hover:text-white flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+            aria-label="Previous slide"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsAutoPlaying(false);
+              goToSlide(activeIndex + 1);
+            }}
+            className="w-10 h-10 rounded-xl konva-glass-btn text-zinc-200 hover:text-white flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+            aria-label="Next slide"
+          >
+            <ChevronRight className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Lightbox Modal */}
-      {lightboxScreen && (
+      {/* Horizontal Scrolling Glassmorphism Slideshow Track */}
+      <div
+        ref={scrollRef}
+        className="konva-gallery-scroll flex gap-5 sm:gap-6 overflow-x-auto snap-x snap-mandatory pb-4 -mx-1 px-1"
+      >
+        {KONVA_SHOWCASE_SCREENS.map((screen, idx) => {
+          const isSelected = idx === activeIndex;
+          return (
+            <article
+              key={screen.id}
+              className={`snap-center shrink-0 w-[84vw] max-w-[325px] sm:w-[335px] rounded-3xl p-5 flex flex-col justify-between gap-4 transition-all duration-300 group ${
+                isSelected
+                  ? 'konva-obsidian-glass-gold'
+                  : 'konva-obsidian-glass hover:border-[#D4AF37]/40 opacity-90 hover:opacity-100'
+              }`}
+            >
+              <div className="space-y-3.5">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-medium text-[#E6C667]">
+                    <span className="font-mono mr-1.5">{screen.slideNumber}.</span>
+                    {screen.category}
+                  </span>
+                  <span className="text-zinc-400">Tap to preview</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveIndex(idx);
+                    setLightboxIndex(idx);
+                  }}
+                  className="w-full block text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-[2rem] transition-transform duration-300 group-hover:-translate-y-1"
+                  aria-label={`Open full preview of ${screen.title}`}
+                >
+                  <PhoneMockupFrame
+                    screenId={screen.id}
+                    screenshotSrc={screen.screenshotSrc}
+                    title={screen.title}
+                  />
+                </button>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-white/10">
+                <div className="flex items-start justify-between gap-3">
+                  <h3 className="font-display text-lg font-semibold text-white">{screen.title}</h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveIndex(idx);
+                      setLightboxIndex(idx);
+                    }}
+                    className="p-2 rounded-lg konva-glass-btn text-zinc-200 hover:text-[#F0D788] shrink-0"
+                    aria-label={`Enlarge ${screen.title}`}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <p className="text-xs text-[#E6C667] font-medium">{screen.subtitle}</p>
+                <p className="text-xs text-zinc-300 leading-relaxed">{screen.description}</p>
+                <div className="pt-1 text-[10px] text-zinc-500">{screen.availabilityLabel}</div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {/* Bottom Slide Progress Bar & Active Slide Caption Strip */}
+      <div className="konva-obsidian-glass rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="font-mono font-semibold text-[#E6C667]">
+            {activeScreen.slideNumber} / 0{KONVA_SHOWCASE_SCREENS.length}
+          </span>
+          <span className="text-white font-medium truncate">{activeScreen.title}</span>
+          <span className="hidden sm:inline text-zinc-400 truncate">
+            — {activeScreen.subtitle}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5" aria-label="Slide indicators">
+          {KONVA_SHOWCASE_SCREENS.map((screen, idx) => (
+            <button
+              key={screen.id}
+              type="button"
+              onClick={() => {
+                setIsAutoPlaying(false);
+                goToSlide(idx);
+              }}
+              aria-label={`Go to slide ${idx + 1}: ${screen.title}`}
+              className={`h-1.5 rounded-full transition-all ${
+                idx === activeIndex
+                  ? 'w-7 bg-[#E6C667]'
+                  : 'w-2 bg-white/20 hover:bg-white/40'
+              }`}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Fullscreen Glassmorphism Lightbox Modal */}
+      {lightboxScreen && lightboxIndex !== null && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"
@@ -311,38 +433,79 @@ export function ApplicationPreviewShowcase() {
           aria-label={`${lightboxScreen.title} Preview`}
         >
           <div
-            className="fixed inset-0 bg-black/80 backdrop-blur-sm"
-            onClick={() => setLightboxScreen(null)}
+            className="fixed inset-0 bg-black/88 backdrop-blur-md"
+            onClick={() => setLightboxIndex(null)}
             aria-hidden="true"
           />
-          <div className="relative z-10 w-full max-w-lg konva-glass rounded-2xl p-6 sm:p-8 space-y-6 shadow-2xl">
+          <div className="relative z-10 w-full max-w-2xl konva-obsidian-glass-strong rounded-3xl p-6 sm:p-8 space-y-6 border border-[#D4AF37]/35">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <div className="text-xs text-[#20DDFB] font-medium">
-                  {lightboxScreen.badgeText}
+                <div className="text-xs text-[#E6C667] font-medium">
+                  {lightboxScreen.slideNumber} · {lightboxScreen.category} ·{' '}
+                  {lightboxScreen.availabilityLabel}
                 </div>
-                <h3 className="font-display text-xl font-semibold text-white mt-0.5">
+                <h3 className="font-display text-2xl font-bold text-white mt-1">
                   {lightboxScreen.title}
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setLightboxScreen(null)}
-                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+                onClick={() => setLightboxIndex(null)}
+                className="p-2.5 rounded-xl konva-glass-btn text-zinc-300 hover:text-white"
                 aria-label="Close preview"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <PhoneMockupFrame screenId={lightboxScreen.id} />
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+              <div className="md:col-span-6">
+                <PhoneMockupFrame
+                  screenId={lightboxScreen.id}
+                  screenshotSrc={lightboxScreen.screenshotSrc}
+                  title={lightboxScreen.title}
+                />
+              </div>
+              <div className="md:col-span-6 space-y-4">
+                <div className="text-sm font-semibold text-[#F0D788]">
+                  {lightboxScreen.subtitle}
+                </div>
+                <p className="text-sm text-zinc-300 leading-relaxed">
+                  {lightboxScreen.description}
+                </p>
 
-            <p className="text-xs text-slate-300 text-center leading-relaxed">
-              {lightboxScreen.description}
-            </p>
+                <div className="flex items-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightboxIndex(
+                        (lightboxIndex - 1 + KONVA_SHOWCASE_SCREENS.length) %
+                          KONVA_SHOWCASE_SCREENS.length
+                      )
+                    }
+                    className="flex-1 min-h-[44px] px-3 py-2 rounded-xl text-xs font-medium konva-glass-btn text-white inline-flex items-center justify-center gap-1.5"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>Previous</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightboxIndex((lightboxIndex + 1) % KONVA_SHOWCASE_SCREENS.length)
+                    }
+                    className="flex-1 min-h-[44px] px-3 py-2 rounded-xl text-xs font-medium konva-glass-btn text-white inline-flex items-center justify-center gap-1.5"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
     </div>
   );
 }
+
+export const ApplicationPreviewShowcase = KonvaShowcaseGallery;

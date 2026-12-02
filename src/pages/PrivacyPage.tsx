@@ -10,18 +10,20 @@ export function PrivacyPage() {
   return (
     <PublicLayout>
       <article className="py-16 sm:py-24 px-5 sm:px-8">
-        <div className="w-full max-w-4xl mx-auto space-y-10">
+        <div className="w-full max-w-4xl mx-auto konva-obsidian-glass rounded-3xl p-7 sm:p-12 space-y-10">
           <header className="space-y-3 border-b border-white/10 pb-8">
-            <div className="text-xs font-medium text-[#20DDFB]">Legal & Compliance</div>
+            <div className="text-xs font-medium tracking-wider uppercase text-[#E6C667]">
+              Legal &amp; Compliance
+            </div>
             <h1 className="font-display text-4xl font-bold tracking-tight text-white">
               Privacy Policy
             </h1>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-zinc-400">
               Operated by Prestech Innovation · Contact: konva.app@gmail.com
             </p>
           </header>
 
-          <div className="space-y-8 text-sm text-slate-300 leading-relaxed">
+          <div className="space-y-8 text-sm text-zinc-300 leading-relaxed">
             <section className="space-y-2.5">
               <h2 className="font-display text-xl font-semibold text-white">
                 1. Information We Process

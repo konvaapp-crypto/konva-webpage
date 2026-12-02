@@ -48,7 +48,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 }
 
 export function AppReleaseManagementPage() {
-  const { data, loading, refetch } = useApiQuery<ReleasesResponse>('/releases');
+  const { data, loading, error: loadError, refetch } = useApiQuery<ReleasesResponse>('/releases');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('releases:write');
 
@@ -302,13 +302,13 @@ export function AppReleaseManagementPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatTile
           label="Total APK Downloads"
-          value={String(stats?.totalDownloads ?? 0)}
+          value={loading && !data ? '...' : String(stats?.totalDownloads ?? 0)}
           meta="Tracked on download trigger"
           accent="cyan"
         />
         <StatTile
           label="Successful Downloads"
-          value={String(stats?.successfulDownloads ?? 0)}
+          value={loading && !data ? '...' : String(stats?.successfulDownloads ?? 0)}
           meta={`${stats?.failedDownloads ?? 0} failed requests`}
           accent="emerald"
         />
@@ -320,7 +320,13 @@ export function AppReleaseManagementPage() {
         />
         <StatTile
           label="Supabase Release Bucket"
-          value={data?.supabaseConfigured ? 'Connected' : 'Local Preview Buffer'}
+          value={
+            loading && !data
+              ? '...'
+              : data?.supabaseConfigured
+                ? 'Connected'
+                : 'Not Connected'
+          }
           meta={`Bucket: ${data?.bucketName || 'konva-releases'}`}
           accent={data?.supabaseConfigured ? 'emerald' : 'amber'}
         />
@@ -333,10 +339,10 @@ export function AppReleaseManagementPage() {
         </div>
       )}
 
-      {error && (
+      {(loadError || error) && (
         <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
+          <span>{loadError || error}</span>
         </div>
       )}
 

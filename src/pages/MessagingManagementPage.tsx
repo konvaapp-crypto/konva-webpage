@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { DataTable, type ColumnDef } from '../components/DataTable.tsx';
-import { PreviewBanner } from '../components/PreviewBanner.tsx';
+import { PreviewBanner, type DataSourceStatus } from '../components/PreviewBanner.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
 import { apiRequest } from '../services/api.ts';
@@ -8,26 +9,38 @@ import { formatDateTime, formatTimeRemaining } from '../utils/format.ts';
 
 interface MessagingResponse {
   previewMode: boolean;
+  dataSource?: DataSourceStatus;
   disappearanceRuleHours: number;
   threads: K10MessageThread[];
 }
 
 export function MessagingManagementPage() {
-  const { data, loading, refetch } = useApiQuery<MessagingResponse>('/messaging');
+  const { data, loading, error: loadError, refetch } = useApiQuery<MessagingResponse>('/messaging');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('messaging:write');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const updateState = async (id: string, status: 'EXPIRED_PURGED' | 'SAFETY_PRESERVED') => {
-    await apiRequest(`/messaging/${id}/k10-audit`, {
-      method: 'POST',
-      body: JSON.stringify({ status }),
-    });
-    await refetch();
+    setActionError(null);
+    try {
+      await apiRequest(`/messaging/${id}/k10-audit`, {
+        method: 'POST',
+        body: JSON.stringify({ status }),
+      });
+      await refetch();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update K10 thread state.');
+    }
   };
 
   const sweepExpired = async () => {
-    await apiRequest('/messaging/sweep-expired', { method: 'POST' });
-    await refetch();
+    setActionError(null);
+    try {
+      await apiRequest('/messaging/sweep-expired', { method: 'POST' });
+      await refetch();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to sweep expired threads.');
+    }
   };
 
   const columns: ColumnDef<K10MessageThread>[] = [
@@ -140,7 +153,12 @@ export function MessagingManagementPage() {
           </button>
         )}
       </div>
-      <PreviewBanner previewMode={data?.previewMode} />
+      <PreviewBanner previewMode={data?.previewMode} dataSource={data?.dataSource} />
+      {(loadError || actionError) && (
+        <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
+          {loadError || actionError}
+        </div>
+      )}
       <DataTable rows={data?.threads || []} columns={columns} rowKey={(t) => t.id} loading={loading} />
     </div>
   );

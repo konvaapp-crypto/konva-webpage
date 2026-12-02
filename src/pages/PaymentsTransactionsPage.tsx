@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { DataTable, type ColumnDef } from '../components/DataTable.tsx';
-import { PreviewBanner } from '../components/PreviewBanner.tsx';
+import { PreviewBanner, type DataSourceStatus } from '../components/PreviewBanner.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
 import { apiRequest } from '../services/api.ts';
@@ -8,27 +9,44 @@ import { formatCurrency, formatDateTime } from '../utils/format.ts';
 
 interface PaymentsResponse {
   previewMode: boolean;
+  dataSource?: DataSourceStatus;
   transactions: PaymentTransaction[];
 }
 
 export function PaymentsTransactionsPage() {
-  const { data, loading, refetch } = useApiQuery<PaymentsResponse>('/payments');
+  const { data, loading, error: loadError, refetch } = useApiQuery<PaymentsResponse>('/payments');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('payments:write');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const settle = async (id: string) => {
-    await apiRequest(`/payments/${id}/settle`, { method: 'POST' });
-    await refetch();
+    setActionError(null);
+    try {
+      await apiRequest(`/payments/${id}/settle`, { method: 'POST' });
+      await refetch();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to settle transaction.');
+    }
   };
 
   const issueRefund = async (id: string) => {
-    await apiRequest(`/payments/${id}/refund`, { method: 'POST' });
-    await refetch();
+    setActionError(null);
+    try {
+      await apiRequest(`/payments/${id}/refund`, { method: 'POST' });
+      await refetch();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to issue refund.');
+    }
   };
 
   const flagDispute = async (id: string) => {
-    await apiRequest(`/payments/${id}/dispute`, { method: 'POST' });
-    await refetch();
+    setActionError(null);
+    try {
+      await apiRequest(`/payments/${id}/dispute`, { method: 'POST' });
+      await refetch();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to flag dispute.');
+    }
   };
 
   const columns: ColumnDef<PaymentTransaction>[] = [
@@ -131,7 +149,12 @@ export function PaymentsTransactionsPage() {
           Plug subscriptions, HIDIE boosts, and creator payout settlement ledger.
         </p>
       </div>
-      <PreviewBanner previewMode={data?.previewMode} />
+      <PreviewBanner previewMode={data?.previewMode} dataSource={data?.dataSource} />
+      {(loadError || actionError) && (
+        <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
+          {loadError || actionError}
+        </div>
+      )}
       <DataTable
         rows={data?.transactions || []}
         columns={columns}

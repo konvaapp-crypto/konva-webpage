@@ -6,14 +6,12 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  KeyRound,
-  Lock,
   Mail,
-  ShieldCheck,
 } from 'lucide-react';
 import { KonvaLogo } from '../components/KonvaLogo.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { usePageMeta } from '../hooks/usePageMeta.ts';
+import { useRuntimeConfig } from '../hooks/useRuntimeConfig.ts';
 import { apiRequest } from '../services/api.ts';
 import type { Permission, SafeAdminProfile } from '../types/index.ts';
 
@@ -31,6 +29,7 @@ export function LoginPage() {
     refreshBootstrapStatus,
     completeAuthenticatedSession,
   } = useAuth();
+  const { portalMode, publicWebsiteUrl } = useRuntimeConfig();
   const navigate = useNavigate();
 
   // Bootstrap setup state
@@ -45,11 +44,12 @@ export function LoginPage() {
   } | null>(null);
 
   // Login step state
-  const [email, setEmail] = useState('konva.app@gmail.com');
+  const [administratorName, setAdministratorName] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberSession, setRememberSession] = useState(false);
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [authenticatedAdminName, setAuthenticatedAdminName] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [totpHint, setTotpHint] = useState<{
     secret?: string;
@@ -84,7 +84,7 @@ export function LoginPage() {
         body: JSON.stringify({ name: setupName, email: setupEmail, password: setupPassword }),
       });
       setSetupTotpInfo(res.totpSetup);
-      setEmail(res.admin.email);
+      setAdministratorName(res.admin.name);
       setPassword(setupPassword);
       setNotice(res.message);
       await refreshBootstrapStatus();
@@ -104,13 +104,15 @@ export function LoginPage() {
       const res = await apiRequest<{
         twoFactorRequired: boolean;
         challengeToken: string;
+        adminName: string;
         email: string;
         totpEnrollmentHint: { otpAuthUri: string; secret?: string; previewCode?: string };
       }>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ administratorName, password }),
       });
       setChallengeToken(res.challengeToken);
+      setAuthenticatedAdminName(res.adminName || administratorName);
       setTotpHint(res.totpEnrollmentHint);
       if (res.totpEnrollmentHint.previewCode) {
         setTotpCode(res.totpEnrollmentHint.previewCode);
@@ -168,70 +170,53 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen bg-[#0D0D20] text-white flex flex-col justify-between p-4 sm:p-6 lg:p-10 relative overflow-hidden">
-      {/* Restrained brand lighting */}
+      {/* Subtle brand ambient glow */}
       <div
-        className="pointer-events-none absolute -top-48 -left-32 w-[480px] h-[480px] rounded-full opacity-20 blur-3xl"
+        className="pointer-events-none absolute -top-48 left-1/2 -translate-x-1/2 w-[560px] h-[420px] rounded-full opacity-20 blur-3xl"
         style={{ background: 'radial-gradient(circle, #762EFF 0%, transparent 70%)' }}
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none absolute -bottom-48 -right-32 w-[480px] h-[480px] rounded-full opacity-15 blur-3xl"
+        className="pointer-events-none absolute -bottom-48 right-1/4 w-[460px] h-[420px] rounded-full opacity-15 blur-3xl"
         style={{ background: 'radial-gradient(circle, #E52DEB 0%, transparent 70%)' }}
         aria-hidden="true"
       />
 
-      {/* Top link back to welcome page */}
-      <div className="w-full max-w-5xl mx-auto flex items-center justify-between relative z-10">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-2 text-xs font-medium text-slate-400 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#20DDFB] rounded-lg px-2 py-1"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to KONVA Website</span>
-        </Link>
-        <span className="text-xs text-slate-500 hidden sm:inline">
-          Prestech Innovation · Secure Platform Management
-        </span>
-      </div>
-
-      {/* Main Glass Login Container */}
-      <div className="w-full max-w-5xl mx-auto my-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch relative z-10">
-        {/* Left Context Column */}
-        <div className="lg:col-span-5 konva-panel rounded-2xl p-8 flex flex-col justify-between gap-8">
-          <div className="space-y-6">
-            <KonvaLogo height={36} />
-            <div className="space-y-2.5">
-              <div className="text-xs font-medium text-[#20DDFB]">
-                KONVA Administration Access
-              </div>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance">
-                Sign in to manage the KONVA ecosystem
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Protected by server-side password verification, mandatory two-factor authentication,
-                role-scoped permissions, and session revocation.
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-3 border-t border-white/10 pt-6 text-xs text-slate-300">
-            <div className="flex items-start gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-[#20DDFB] shrink-0 mt-0.5" />
-              <span>Backend-enforced authorization across all 7 administrator roles.</span>
-            </div>
-            <div className="flex items-start gap-2.5">
-              <KeyRound className="w-4 h-4 text-[#E52DEB] shrink-0 mt-0.5" />
-              <span>Two-factor TOTP verification required on every session start.</span>
-            </div>
-            <div className="flex items-start gap-2.5">
-              <Lock className="w-4 h-4 text-[#762EFF] shrink-0 mt-0.5" />
-              <span>All access attempts and session changes are recorded in the Audit Trail.</span>
-            </div>
-          </div>
+      {/* Top Navigation & Centered KONVA Brand Logo */}
+      <header className="w-full max-w-5xl mx-auto relative z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-3 pt-1">
+        <div className="justify-self-start">
+          {portalMode === 'admin' ? (
+            publicWebsiteUrl ? (
+              <a
+                href={publicWebsiteUrl}
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#20DDFB] rounded-lg px-2 py-1"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">KONVA Website</span>
+              </a>
+            ) : null
+          ) : (
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#20DDFB] rounded-lg px-2 py-1"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Back to Website</span>
+            </Link>
+          )}
         </div>
 
-        {/* Right Glass Login Panel */}
-        <div className="lg:col-span-7 konva-glass rounded-2xl p-7 sm:p-9 flex flex-col justify-center">
+        <div className="justify-self-center flex justify-center">
+          <KonvaLogo height={44} />
+        </div>
+
+        <div className="justify-self-end" aria-hidden="true" />
+      </header>
+
+      {/* Centered Clean Sign-In Box */}
+      <main className="w-full max-w-md mx-auto my-8 relative z-10">
+        <div className="konva-glass rounded-2xl p-7 sm:p-9">
           {sessionExpiredNotice && (
             <div className="mb-5 flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-xs text-amber-200">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -249,10 +234,9 @@ export function LoginPage() {
           ) : bootstrapStatus?.needsBootstrap ? (
             <form onSubmit={handleClaimBootstrap} className="space-y-5">
               <div>
-                <div className="text-xs font-medium text-[#E52DEB]">Initial Portal Setup</div>
-                <h2 className="font-display text-2xl font-semibold text-white mt-1">
+                <h1 className="font-display text-2xl font-semibold text-white">
                   Claim Super Admin Access
-                </h2>
+                </h1>
                 <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
                   Create the primary Super Admin password to lock initial provisioning and generate
                   your 2FA TOTP authenticator secret.
@@ -269,7 +253,7 @@ export function LoginPage() {
               <div className="space-y-3.5">
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                    Administrator Name
+                    Name of Administrator
                   </label>
                   <input
                     type="text"
@@ -333,13 +317,10 @@ export function LoginPage() {
           ) : forgotMode ? (
             <form onSubmit={handleForgotPassword} className="space-y-5">
               <div>
-                <div className="text-xs font-medium text-[#20DDFB]">Credential Recovery</div>
-                <h2 className="font-display text-2xl font-semibold text-white mt-1">
-                  Forgot Password
-                </h2>
+                <h1 className="font-display text-2xl font-semibold text-white">Forgot Password</h1>
                 <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
                   Enter your administrator email address to queue a verified password reset request
-                  with your Prestech Innovation Super Admin.
+                  with your Super Admin.
                 </p>
               </div>
 
@@ -389,16 +370,10 @@ export function LoginPage() {
             </form>
           ) : !challengeToken ? (
             <form onSubmit={handlePasswordStep} className="space-y-5">
-              <div>
-                <div className="text-xs font-medium text-[#20DDFB]">
-                  Step 1 of 2 · Administrator Credentials
-                </div>
-                <h2 className="font-display text-2xl font-semibold text-white mt-1">
+              <div className="text-center">
+                <h1 className="font-display text-2xl font-semibold text-white">
                   Administrator Sign In
-                </h2>
-                <p className="text-xs text-slate-400 mt-1">
-                  Authenticate with your Prestech Innovation portal account.
-                </p>
+                </h1>
               </div>
 
               {notice && (
@@ -428,27 +403,38 @@ export function LoginPage() {
 
               <div className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                    Email Address
+                  <label
+                    htmlFor="admin-name-input"
+                    className="block text-xs font-medium text-slate-300 mb-1.5"
+                  >
+                    Name of Administrator
                   </label>
                   <input
-                    type="email"
+                    id="admin-name-input"
+                    type="text"
                     required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder={bootstrapStatus?.defaultEmail || 'konva.app@gmail.com'}
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#0D0D20]/90 border border-white/15 text-base sm:text-sm text-white focus:outline-none focus:border-[#20DDFB]"
+                    autoComplete="username"
+                    value={administratorName}
+                    onChange={(e) => setAdministratorName(e.target.value)}
+                    placeholder="Enter name of administrator"
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#0D0D20]/90 border border-white/15 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#20DDFB]"
                   />
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-medium text-slate-300">Password</label>
+                    <label
+                      htmlFor="admin-password-input"
+                      className="block text-xs font-medium text-slate-300"
+                    >
+                      Password
+                    </label>
                     <button
                       type="button"
                       onClick={() => {
-                        setForgotEmail(email);
+                        setForgotEmail(
+                          administratorName.includes('@') ? administratorName : ''
+                        );
                         setForgotMode(true);
                         setError(null);
                       }}
@@ -459,13 +445,14 @@ export function LoginPage() {
                   </div>
                   <div className="relative">
                     <input
+                      id="admin-password-input"
                       type={showPassword ? 'text' : 'password'}
                       required
                       autoComplete="current-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter administrator password"
-                      className="w-full pl-3.5 pr-11 py-2.5 rounded-lg bg-[#0D0D20]/90 border border-white/15 text-base sm:text-sm text-white focus:outline-none focus:border-[#20DDFB]"
+                      className="w-full pl-3.5 pr-11 py-2.5 rounded-lg bg-[#0D0D20]/90 border border-white/15 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#20DDFB]"
                     />
                     <button
                       type="button"
@@ -485,7 +472,7 @@ export function LoginPage() {
                     onChange={(e) => setRememberSession(e.target.checked)}
                     className="accent-[#762EFF] rounded"
                   />
-                  <span>Remember session on this browser (HttpOnly secure cookie · 12h policy)</span>
+                  <span>Remember session on this browser</span>
                 </label>
               </div>
 
@@ -501,14 +488,17 @@ export function LoginPage() {
             <form onSubmit={handleTwoFactorStep} className="space-y-5">
               <div>
                 <div className="text-xs font-medium text-[#E52DEB]">
-                  Step 2 of 2 · Two-Factor Authentication
+                  Two-Factor Verification
                 </div>
-                <h2 className="font-display text-2xl font-semibold text-white mt-1">
-                  Verify 6-Digit TOTP Code
-                </h2>
+                <h1 className="font-display text-2xl font-semibold text-white mt-1">
+                  Verify 6-Digit Code
+                </h1>
                 <p className="text-xs text-slate-400 mt-1">
                   Enter the 6-digit verification code for{' '}
-                  <strong className="text-white">{email}</strong>.
+                  <strong className="text-white">
+                    {authenticatedAdminName || administratorName}
+                  </strong>
+                  .
                 </p>
               </div>
 
@@ -519,7 +509,9 @@ export function LoginPage() {
                   </div>
                   <div className="text-slate-300">
                     Current TOTP code:{' '}
-                    <code className="text-white font-mono font-semibold">{totpHint.previewCode}</code>
+                    <code className="text-white font-mono font-semibold">
+                      {totpHint.previewCode}
+                    </code>
                     {totpHint.secret && (
                       <>
                         {' · '}Secret:{' '}
@@ -577,11 +569,11 @@ export function LoginPage() {
             </form>
           )}
         </div>
-      </div>
+      </main>
 
-      <div className="w-full max-w-5xl mx-auto text-center text-[11px] text-slate-500 relative z-10">
+      <footer className="w-full max-w-5xl mx-auto text-center text-[11px] text-slate-500 relative z-10">
         KONVA Admin Portal · Prestech Innovation
-      </div>
+      </footer>
     </div>
   );
 }

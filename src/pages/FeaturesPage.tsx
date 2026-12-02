@@ -96,11 +96,13 @@ export function FeaturesPage() {
     <PublicLayout>
       <section className="py-16 sm:py-24 px-5 sm:px-8 border-b border-white/10">
         <div className="w-full max-w-6xl mx-auto space-y-6">
-          <div className="text-xs font-medium text-[#20DDFB]">KONVA Platform Features</div>
+          <div className="text-xs font-medium tracking-wider uppercase text-[#E6C667]">
+            KONVA Platform Features
+          </div>
           <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-white max-w-3xl text-balance">
             Designed for open expression, private chats, and creator culture.
           </h1>
-          <p className="text-base sm:text-lg text-slate-300 max-w-2xl leading-relaxed">
+          <p className="text-base sm:text-lg text-zinc-300 max-w-2xl leading-relaxed">
             Every capability inside KONVA is documented transparently—distinguishing what is
             operational in the current Android release from upcoming additions.
           </p>
@@ -112,25 +114,28 @@ export function FeaturesPage() {
           {DETAILED_FEATURES.map((feat) => {
             const Icon = feat.icon;
             return (
-              <article key={feat.name} className="konva-panel rounded-2xl p-7 sm:p-8 space-y-5">
+              <article
+                key={feat.name}
+                className="konva-obsidian-glass rounded-3xl p-7 sm:p-8 space-y-5 hover:border-[#D4AF37]/40 transition-colors"
+              >
                 <div className="flex items-start justify-between gap-4">
-                  <div className="w-11 h-11 rounded-xl bg-[#762EFF]/20 text-[#20DDFB] flex items-center justify-center shrink-0">
+                  <div className="w-11 h-11 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F0D788] flex items-center justify-center shrink-0">
                     <Icon className="w-5 h-5" />
                   </div>
-                  <span className="text-xs font-medium text-slate-400 text-right">
+                  <span className="text-xs font-medium text-zinc-400 text-right">
                     {feat.status}
                   </span>
                 </div>
 
                 <div className="space-y-2">
                   <h2 className="font-display text-2xl font-semibold text-white">{feat.name}</h2>
-                  <p className="text-sm text-slate-300 leading-relaxed">{feat.summary}</p>
+                  <p className="text-sm text-zinc-300 leading-relaxed">{feat.summary}</p>
                 </div>
 
-                <ul className="space-y-2 pt-3 border-t border-white/10 text-xs sm:text-sm text-slate-300">
+                <ul className="space-y-2 pt-3 border-t border-white/10 text-xs sm:text-sm text-zinc-300">
                   {feat.bullets.map((b) => (
                     <li key={b} className="flex items-start gap-2.5">
-                      <Clock className="w-3.5 h-3.5 text-[#E52DEB] shrink-0 mt-1" />
+                      <Clock className="w-3.5 h-3.5 text-[#E6C667] shrink-0 mt-1" />
                       <span>{b}</span>
                     </li>
                   ))}
@@ -140,22 +145,22 @@ export function FeaturesPage() {
           })}
         </div>
 
-        <div className="w-full max-w-6xl mx-auto mt-14 konva-panel rounded-2xl p-8 flex flex-wrap items-center justify-between gap-6">
+        <div className="w-full max-w-6xl mx-auto mt-14 konva-obsidian-glass-gold rounded-3xl p-8 flex flex-wrap items-center justify-between gap-6">
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs text-[#20DDFB]">
+            <div className="flex items-center gap-2 text-xs text-[#F0D788]">
               <Lock className="w-3.5 h-3.5" />
               <span>Privacy-First Engineering</span>
             </div>
             <h3 className="font-display text-xl font-semibold text-white">
               Ready to experience KONVA on Android?
             </h3>
-            <p className="text-xs sm:text-sm text-slate-300">
+            <p className="text-xs sm:text-sm text-zinc-300">
               Download the latest verified signed APK directly without creating a website account.
             </p>
           </div>
           <Link
             to="/download"
-            className="px-6 py-3 rounded-xl text-xs font-semibold text-white konva-primary-btn inline-flex items-center gap-2 whitespace-nowrap"
+            className="px-6 py-3 rounded-xl text-xs font-semibold konva-gold-btn inline-flex items-center gap-2 whitespace-nowrap"
           >
             <span>Go to Download Page</span>
             <ArrowRight className="w-4 h-4" />

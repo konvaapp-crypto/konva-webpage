@@ -77,6 +77,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     (async () => {
       try {
+        const buildMode = (import.meta.env.VITE_PORTAL_MODE as string | undefined)
+          ?.trim()
+          .toLowerCase();
+        if (buildMode === 'public') {
+          return;
+        }
+        const runtimeRes = await fetch('/api/public/runtime-config')
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null);
+        if (runtimeRes?.portalMode === 'public') {
+          return;
+        }
+
         const [status] = await Promise.all([
           apiRequest<BootstrapStatus>('/auth/bootstrap-status').catch(() => null),
           apiRequest<{

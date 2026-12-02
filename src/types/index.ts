@@ -226,6 +226,8 @@ export interface AdminNotification {
   read: boolean;
   createdAt: string;
   message: string;
+  source?: string;
+  actionPath?: string;
 }
 
 export interface PlatformAnnouncement {
@@ -240,7 +242,7 @@ export interface PlatformAnnouncement {
   status: 'PUBLISHED' | 'SCHEDULED' | 'DRAFT';
   publishedBy: string;
   createdAt: string;
-  estimatedReach: number;
+  estimatedReach: number | null;
 }
 
 export interface SupportTicket {

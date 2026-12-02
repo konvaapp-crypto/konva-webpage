@@ -25,7 +25,7 @@ interface SystemHealthResponse {
 }
 
 export function SystemHealthPage() {
-  const { data } = useApiQuery<SystemHealthResponse>('/system-health');
+  const { data, loading, error: loadError } = useApiQuery<SystemHealthResponse>('/system-health');
   const [liveProbe, setLiveProbe] = useState<SystemHealthResponse | null>(null);
   const [probing, setProbing] = useState(false);
   const [probeError, setProbeError] = useState<string | null>(null);
@@ -85,17 +85,21 @@ export function SystemHealthPage() {
         contextLabel="Portal API server is operational; configure KONVA_API_BASE_URL, FIREBASE_PROJECT_ID, and SUPABASE_URL in server secrets or Platform Settings for live upstream sync."
       />
 
-      {probeError && (
+      {(loadError || probeError) && (
         <div className="p-3.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
-          {probeError}
+          {loadError || probeError}
         </div>
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatTile
           label="Admin Portal API"
-          value="Operational"
-          meta={`Uptime ${activeData?.portalServerUptimeSeconds ?? 0}s`}
+          value={loading && !activeData ? '...' : 'Operational'}
+          meta={
+            activeData
+              ? `Uptime ${activeData.portalServerUptimeSeconds}s`
+              : 'Loading...'
+          }
           accent="emerald"
         />
         <StatTile

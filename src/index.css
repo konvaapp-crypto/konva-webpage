@@ -77,6 +77,196 @@
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+/* ============================================================================
+   KONVA HERO WEBSITE — OBSIDIAN, ELECTRIC VIOLET & WARM GOLD GLASS SYSTEM
+   ============================================================================ */
+:root {
+  --konva-obsidian: #040406;
+  --konva-obsidian-elevated: #09090d;
+  --konva-gold: #f3c64f;
+  --konva-gold-light: #ffe89e;
+  --konva-gold-deep: #a97914;
+  --konva-violet-aura: #8b2cff;
+}
+
+.konva-chrome-text {
+  background: linear-gradient(180deg, #ffffff 0%, #f1f2f5 52%, #9ea4b2 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.konva-gold-text {
+  background: linear-gradient(135deg, #fff1be 0%, #f6d365 44%, #d4af37 78%, #a97914 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.konva-obsidian-glass {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(12, 12, 16, 0.72) 48%,
+    rgba(4, 4, 6, 0.86) 100%
+  );
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 20px 50px -24px rgba(0, 0, 0, 0.92);
+}
+
+.konva-obsidian-glass-gold {
+  background: linear-gradient(
+    145deg,
+    rgba(243, 198, 79, 0.11) 0%,
+    rgba(16, 14, 10, 0.76) 46%,
+    rgba(5, 5, 7, 0.9) 100%
+  );
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid rgba(243, 198, 79, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 158, 0.24),
+    0 24px 56px -20px rgba(0, 0, 0, 0.94),
+    0 0 42px -18px rgba(243, 198, 79, 0.38);
+}
+
+.konva-obsidian-glass-strong {
+  background: linear-gradient(
+    160deg,
+    rgba(16, 16, 22, 0.9) 0%,
+    rgba(5, 5, 7, 0.96) 100%
+  );
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 28px 64px -20px rgba(0, 0, 0, 0.95);
+}
+
+.konva-gold-btn {
+  background: linear-gradient(135deg, #ffe79a 0%, #f3c64f 48%, #c6911e 100%);
+  color: #060608;
+  border: 1px solid rgba(255, 244, 206, 0.65);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 12px 34px -10px rgba(243, 198, 79, 0.62);
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms ease,
+    filter 180ms ease;
+}
+
+.konva-gold-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 16px 40px -8px rgba(243, 198, 79, 0.78);
+}
+
+.konva-gold-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.konva-android-glass-btn {
+  background: linear-gradient(
+    145deg,
+    rgba(243, 198, 79, 0.16) 0%,
+    rgba(20, 16, 8, 0.8) 52%,
+    rgba(8, 7, 5, 0.9) 100%
+  );
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1.5px solid rgba(243, 198, 79, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 184, 0.26),
+    0 0 30px -10px rgba(243, 198, 79, 0.45);
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms ease,
+    border-color 180ms ease;
+}
+
+.konva-android-glass-btn:hover:not(:disabled) {
+  border-color: rgba(255, 232, 158, 0.95);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 206, 0.35),
+    0 0 36px -6px rgba(243, 198, 79, 0.62);
+}
+
+.konva-android-glass-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.konva-ios-glass-btn,
+.konva-glass-btn {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.09) 0%,
+    rgba(16, 16, 22, 0.68) 55%,
+    rgba(6, 6, 9, 0.84) 100%
+  );
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.konva-ios-glass-btn:hover:not(:disabled),
+.konva-glass-btn:hover:not(:disabled) {
+  border-color: rgba(243, 198, 79, 0.55);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(243, 198, 79, 0.09) 100%
+  );
+}
+
+.konva-ios-glass-btn:active:not(:disabled),
+.konva-glass-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.konva-gold-horizon {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(212, 175, 55, 0.28) 18%,
+    rgba(255, 232, 158, 0.9) 50%,
+    rgba(212, 175, 55, 0.28) 82%,
+    transparent 100%
+  );
+  box-shadow: 0 0 22px 2px rgba(243, 198, 79, 0.42);
+}
+
+.konva-gallery-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(243, 198, 79, 0.45) rgba(255, 255, 255, 0.04);
+}
+
+.konva-gallery-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.konva-gallery-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 9999px;
+}
+
+.konva-gallery-scroll::-webkit-scrollbar-thumb {
+  background: rgba(243, 198, 79, 0.45);
+  border-radius: 9999px;
+}
+
 @keyframes konva-ambient-drift {
   0%, 100% {
     transform: translate3d(0, 0, 0) scale(1);
@@ -85,6 +275,15 @@
   50% {
     transform: translate3d(2%, -2%, 0) scale(1.04);
     opacity: 0.25;
+  }
+}
+
+@keyframes konva-float-y {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0);
   }
 }
 
@@ -99,6 +298,16 @@
 
 .konva-ambient-motion {
   animation: konva-ambient-drift 14s ease-in-out infinite;
+}
+
+.konva-float-slow {
+  animation: konva-float-y 7.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.konva-float-delayed {
+  animation: konva-float-y 9s ease-in-out 1.4s infinite;
+  will-change: transform;
 }
 
 .konva-splash-progress {
@@ -130,6 +339,8 @@
     transition-duration: 0.01ms !important;
   }
   .konva-ambient-motion,
+  .konva-float-slow,
+  .konva-float-delayed,
   .konva-splash-progress {
     animation: none !important;
   }

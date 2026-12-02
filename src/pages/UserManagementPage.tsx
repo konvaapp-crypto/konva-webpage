@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
-import { PreviewBanner } from '../components/PreviewBanner.tsx';
+import { PreviewBanner, type DataSourceStatus } from '../components/PreviewBanner.tsx';
 import { DataTable, type ColumnDef } from '../components/DataTable.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
@@ -10,12 +10,13 @@ import { formatDateTime, formatNumber, formatTimeRemaining } from '../utils/form
 
 interface UsersResponse {
   previewMode: boolean;
+  dataSource?: DataSourceStatus;
   recoveryWindowDays: number;
   users: PlatformUser[];
 }
 
 export function UserManagementPage() {
-  const { data, loading, refetch } = useApiQuery<UsersResponse>('/users');
+  const { data, loading, error: loadError, refetch } = useApiQuery<UsersResponse>('/users');
   const { hasPermission } = useAuth();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -242,11 +243,11 @@ export function UserManagementPage() {
         </p>
       </div>
 
-      <PreviewBanner previewMode={data?.previewMode} />
+      <PreviewBanner previewMode={data?.previewMode} dataSource={data?.dataSource} />
 
-      {actionError && (
+      {(loadError || actionError) && (
         <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
-          {actionError}
+          {loadError || actionError}
         </div>
       )}
 

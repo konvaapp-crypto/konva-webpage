@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { DataTable, type ColumnDef } from '../components/DataTable.tsx';
-import { PreviewBanner } from '../components/PreviewBanner.tsx';
+import { PreviewBanner, type DataSourceStatus } from '../components/PreviewBanner.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
 import { apiRequest } from '../services/api.ts';
@@ -8,28 +9,40 @@ import { formatCurrency, formatNumber } from '../utils/format.ts';
 
 interface PlugResponse {
   previewMode: boolean;
+  dataSource?: DataSourceStatus;
   creators: PlugCreator[];
 }
 
 export function PlugCreatorPage() {
-  const { data, loading, refetch } = useApiQuery<PlugResponse>('/plug');
+  const { data, loading, error: loadError, refetch } = useApiQuery<PlugResponse>('/plug');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('plug:write');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const updateCreator = async (id: string, verificationStatus: 'VERIFIED' | 'SUSPENDED') => {
-    await apiRequest(`/plug/${id}/verify`, {
-      method: 'POST',
-      body: JSON.stringify({ verificationStatus }),
-    });
-    await refetch();
+    setActionError(null);
+    try {
+      await apiRequest(`/plug/${id}/verify`, {
+        method: 'POST',
+        body: JSON.stringify({ verificationStatus }),
+      });
+      await refetch();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update creator verification.');
+    }
   };
 
   const updatePayout = async (id: string, payoutStatus: 'PAID' | 'HELD' | 'SCHEDULED') => {
-    await apiRequest(`/plug/${id}/payout-status`, {
-      method: 'POST',
-      body: JSON.stringify({ payoutStatus }),
-    });
-    await refetch();
+    setActionError(null);
+    try {
+      await apiRequest(`/plug/${id}/payout-status`, {
+        method: 'POST',
+        body: JSON.stringify({ payoutStatus }),
+      });
+      await refetch();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update payout status.');
+    }
   };
 
   const columns: ColumnDef<PlugCreator>[] = [
@@ -130,7 +143,12 @@ export function PlugCreatorPage() {
           Verification workflows, creator monetization tiers, and payout status oversight.
         </p>
       </div>
-      <PreviewBanner previewMode={data?.previewMode} />
+      <PreviewBanner previewMode={data?.previewMode} dataSource={data?.dataSource} />
+      {(loadError || actionError) && (
+        <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
+          {loadError || actionError}
+        </div>
+      )}
       <DataTable rows={data?.creators || []} columns={columns} rowKey={(c) => c.id} loading={loading} />
     </div>
   );

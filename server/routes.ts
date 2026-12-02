@@ -36,6 +36,22 @@ import {
   validateExternalServiceUrl,
 } from './upstream.ts';
 import { ASSISTANT_ROLES, runKonvaGeminiChat, type AssistantRoleKey } from './ai.ts';
+import {
+  getSupabaseRestCredentials,
+  mapSupabaseAiSafetyCases,
+  mapSupabaseAnnouncements,
+  mapSupabaseContentItems,
+  mapSupabaseHidiePosts,
+  mapSupabaseK10Threads,
+  mapSupabaseNotifications,
+  mapSupabasePayments,
+  mapSupabasePlugCreators,
+  mapSupabaseReports,
+  mapSupabaseSupportTickets,
+  mapSupabaseUsers,
+  querySupabaseCandidateTables,
+  type DataSourceStatus,
+} from './supabaseDb.ts';
 import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
 import type { AdminRecord, AdminRole, AppRelease, Permission, SafeAdminProfile } from './types.ts';
 
@@ -57,6 +73,22 @@ const VALID_ROLES: AdminRole[] = [
 
 const authRateLimiter = new SlidingRateLimiter();
 const apiRateLimiter = new SlidingRateLimiter();
+const alertCooldownLimiter = new SlidingRateLimiter();
+const failedLoginsByIp = new Map<string, number[]>();
+const recentGatewayTrafficTimestamps: number[] = [];
+
+const TRAFFIC_SPIKE_WINDOW_MS = 60_000;
+const TRAFFIC_SPIKE_THRESHOLD_PER_MIN = 90;
+const FAILED_LOGIN_WINDOW_MS = 10 * 60_000;
+
+function recordFailedLoginAttempt(ip: string): number {
+  const now = Date.now();
+  const existing = failedLoginsByIp.get(ip) || [];
+  const fresh = existing.filter((ts) => now - ts <= FAILED_LOGIN_WINDOW_MS);
+  fresh.push(now);
+  failedLoginsByIp.set(ip, fresh);
+  return fresh.length;
+}
 
 function getClientIp(req: Request): string {
   const fwd = req.headers['x-forwarded-for'];
@@ -118,6 +150,38 @@ function isDev2faPreviewEnabled(): boolean {
   return process.env.KONVA_2FA_DEV_PREVIEW !== 'false';
 }
 
+export type PortalDeploymentMode = 'all' | 'public' | 'admin';
+
+export function getPortalDeploymentMode(): PortalDeploymentMode {
+  const raw = (process.env.PORTAL_MODE || 'all').trim().toLowerCase();
+  if (raw === 'public' || raw === 'admin') return raw;
+  return 'all';
+}
+
+function resolveDataSourceStatus(
+  upstreamConfigured: boolean,
+  supabaseStatuses: Array<'live' | 'unconfigured' | 'unavailable'>
+): DataSourceStatus {
+  if (upstreamConfigured) return 'UPSTREAM_LIVE';
+  if (supabaseStatuses.some((s) => s === 'live')) return 'SUPABASE_LIVE';
+  if (supabaseStatuses.some((s) => s === 'unavailable')) return 'UNAVAILABLE';
+  return 'UNCONFIGURED';
+}
+
+function formatCountValue(count: number | null): string {
+  if (count === null || !Number.isFinite(count)) return '—';
+  return new Intl.NumberFormat('en-US').format(count);
+}
+
+function formatUsdValue(amount: number | null): string {
+  if (amount === null || !Number.isFinite(amount)) return '—';
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+  }).format(amount);
+}
+
 function getEnvSuperAdminRecord(): AdminRecord | null {
   const envPass = process.env.KONVA_SUPER_ADMIN_PASSCODE?.trim();
   if (!envPass) return null;
@@ -145,6 +209,47 @@ function findAdminByEmail(email: string): { admin: AdminRecord; isEnvOverride: b
   }
   const found = portalStore.admins.find((a) => a.email === normalized);
   return found ? { admin: found, isEnvOverride: false } : null;
+}
+
+function findAdminByIdentifier(
+  identifier: string
+):
+  | { kind: 'match'; admin: AdminRecord; isEnvOverride: boolean }
+  | { kind: 'ambiguous' }
+  | { kind: 'none' } {
+  const normalized = identifier.trim().toLowerCase();
+  if (!normalized) return { kind: 'none' };
+
+  const envAdmin = getEnvSuperAdminRecord();
+  const candidates: Array<{ admin: AdminRecord; isEnvOverride: boolean }> = [];
+  if (envAdmin) {
+    candidates.push({ admin: envAdmin, isEnvOverride: true });
+  }
+  for (const stored of portalStore.admins) {
+    if (envAdmin && stored.email.trim().toLowerCase() === envAdmin.email.trim().toLowerCase()) {
+      continue;
+    }
+    candidates.push({ admin: stored, isEnvOverride: false });
+  }
+
+  const emailMatch = candidates.find((c) => c.admin.email.trim().toLowerCase() === normalized);
+  if (emailMatch) {
+    return { kind: 'match', admin: emailMatch.admin, isEnvOverride: emailMatch.isEnvOverride };
+  }
+
+  const nameMatches = candidates.filter((c) => c.admin.name.trim().toLowerCase() === normalized);
+  if (nameMatches.length === 1) {
+    return {
+      kind: 'match',
+      admin: nameMatches[0].admin,
+      isEnvOverride: nameMatches[0].isEnvOverride,
+    };
+  }
+  if (nameMatches.length > 1) {
+    return { kind: 'ambiguous' };
+  }
+
+  return { kind: 'none' };
 }
 
 function findAdminById(id: string): AdminRecord | null {
@@ -228,6 +333,14 @@ function requireSuperAdminOnly(moduleName: string) {
         ipAddress: getClientIp(req),
         details: `Non-Super-Admin (${req.admin.role}) blocked from Parental Control endpoint ${req.originalUrl}.`,
       });
+      portalStore.pushNotification({
+        title: 'Unauthorized Parental Control Access Blocked',
+        category: 'SECURITY',
+        severity: 'HIGH',
+        source: 'RBAC_GUARD',
+        actionPath: '/admin/audit-logs',
+        message: `${req.admin.email} (${req.admin.role}) attempted restricted Parental Control access from ${getClientIp(req)}.`,
+      });
       res.status(403).json({
         error: 'Restricted to Super Admin only. Unauthorized access attempt has been audited.',
       });
@@ -240,25 +353,99 @@ function requireSuperAdminOnly(moduleName: string) {
 export function createApiRouter() {
   const router = express.Router();
 
-  // Global API rate limiter (180 req/min per IP)
+  // Global API rate limiter (180 req/min per IP) + Live Traffic Spike Detector
   router.use((req, res, next) => {
     const ip = getClientIp(req);
+    const now = Date.now();
+
+    if (req.path !== '/notifications/stream' && req.path !== '/health') {
+      recentGatewayTrafficTimestamps.push(now);
+      while (
+        recentGatewayTrafficTimestamps.length > 0 &&
+        now - recentGatewayTrafficTimestamps[0] > TRAFFIC_SPIKE_WINDOW_MS
+      ) {
+        recentGatewayTrafficTimestamps.shift();
+      }
+      if (recentGatewayTrafficTimestamps.length >= TRAFFIC_SPIKE_THRESHOLD_PER_MIN) {
+        const spikeCooldown = alertCooldownLimiter.check('traffic-spike:global', 1, 3 * 60_000);
+        if (spikeCooldown.allowed) {
+          portalStore.pushNotification({
+            title: 'High API Traffic Spike Detected',
+            category: 'SYSTEM',
+            severity: 'HIGH',
+            source: 'TRAFFIC_MONITOR',
+            actionPath: '/admin/system-health',
+            message: `${recentGatewayTrafficTimestamps.length} API requests processed within 60s (threshold: ${TRAFFIC_SPIKE_THRESHOLD_PER_MIN}/min). Latest route: ${req.path}.`,
+          });
+        }
+      }
+    }
+
     const limit = apiRateLimiter.check(`api:${ip}`, 180, 60_000);
     res.setHeader('X-RateLimit-Remaining', String(limit.remaining));
     if (!limit.allowed) {
+      const rateAlertCooldown = alertCooldownLimiter.check(`api-ratelimit:${ip}`, 1, 2 * 60_000);
+      if (rateAlertCooldown.allowed) {
+        portalStore.pushNotification({
+          title: 'API Rate Limit Spike Triggered',
+          category: 'SYSTEM',
+          severity: 'HIGH',
+          source: 'TRAFFIC_MONITOR',
+          actionPath: '/admin/audit-logs',
+          message: `IP ${ip} exceeded the 180 req/min API threshold on ${req.path}. Requests are temporarily throttled.`,
+        });
+      }
       res.status(429).json({ error: 'API rate limit exceeded. Please wait briefly before retrying.' });
       return;
     }
     next();
   });
 
+  const portalMode = getPortalDeploymentMode();
+
+  // Enforce independent deployment isolation when PORTAL_MODE is "public" or "admin"
+  router.use((req, res, next) => {
+    if (portalMode === 'public') {
+      const allowedPublic =
+        req.path === '/health' ||
+        req.path === '/ai/chat' ||
+        req.path.startsWith('/public/');
+      if (!allowedPublic) {
+        res.status(404).json({ error: 'Administrative endpoints are disabled on the public website service.' });
+        return;
+      }
+    } else if (portalMode === 'admin') {
+      const blockedOnAdmin =
+        req.path.startsWith('/public/releases') ||
+        req.path === '/public/announcements' ||
+        req.path === '/public/contact' ||
+        req.path === '/ai/chat';
+      if (blockedOnAdmin) {
+        res.status(404).json({ error: 'Public website endpoint is hosted on the separate KONVA Hero Website service.' });
+        return;
+      }
+    }
+    next();
+  });
+
   // Public minimal health probe
   router.get('/health', (_req, res) => {
+    const supabaseRest = getSupabaseRestCredentials(portalStore.settings.supabaseUrl);
     res.json({
-      service: 'konva-admin-portal-api',
+      service: 'konva-web-portal-api',
+      portalMode,
       status: 'operational',
-      mode: portalStore.settings.upstreamApiBaseUrl ? 'upstream-connected' : 'development-preview',
+      databaseConfigured: supabaseRest.configured || Boolean(portalStore.settings.upstreamApiBaseUrl),
       timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Public runtime deployment mode (no secrets)
+  router.get('/public/runtime-config', (_req, res) => {
+    res.json({
+      portalMode,
+      adminPortalUrl: (process.env.ADMIN_PORTAL_URL || '').trim() || null,
+      publicWebsiteUrl: (process.env.PUBLIC_WEBSITE_URL || '').trim() || null,
     });
   });
 
@@ -697,39 +884,92 @@ export function createApiRouter() {
     });
   });
 
-  // Step 1: Primary Login (Email + Password) -> returns 2FA challenge
+  // Step 1: Primary Login (Name of Administrator or Email + Password) -> returns 2FA challenge
   router.post('/auth/login', (req, res) => {
     const ip = getClientIp(req);
     const maxAttempts = portalStore.settings.authRateLimitPer15Min || 15;
     const rate = authRateLimiter.check(`login:${ip}`, maxAttempts, 15 * 60_000);
     if (!rate.allowed) {
+      const cooldown = alertCooldownLimiter.check(`auth-ratelimit:${ip}`, 1, 2 * 60_000);
+      if (cooldown.allowed) {
+        portalStore.pushNotification({
+          title: 'Authentication Rate Limit Triggered',
+          category: 'SECURITY',
+          severity: 'HIGH',
+          source: 'AUTH_MONITOR',
+          actionPath: '/admin/audit-logs',
+          message: `Repeated login attempts from IP ${ip} exceeded ${maxAttempts} attempts/15m. Lockout enforced.`,
+        });
+      }
       res.status(429).json({ error: 'Too many login attempts from this IP. Rate limit enforced for 15 minutes.' });
       return;
     }
 
-    const { email, password } = req.body || {};
-    if (!isNonEmptyString(email, 120) || !isNonEmptyString(password, 128)) {
-      res.status(400).json({ error: 'Email and password are required.' });
+    const { administratorName, email, password } = req.body || {};
+    const identifier = isNonEmptyString(administratorName, 120)
+      ? administratorName
+      : isNonEmptyString(email, 120)
+        ? email
+        : '';
+
+    if (!identifier || !isNonEmptyString(password, 128)) {
+      res.status(400).json({ error: 'Name of administrator and password are required.' });
       return;
     }
 
-    const match = findAdminByEmail(email);
-    if (!match) {
+    const safeIdentifier = identifier.trim().slice(0, 60);
+    const lookup = findAdminByIdentifier(identifier);
+    if (lookup.kind === 'ambiguous') {
+      const failCount = recordFailedLoginAttempt(ip);
       portalStore.appendAudit({
         actorId: 'unknown',
-        actorEmail: email.trim().toLowerCase(),
+        actorEmail: identifier.trim().toLowerCase(),
         actorRole: 'UNAUTHENTICATED',
-        action: 'AUTH_LOGIN_FAILED_UNKNOWN_EMAIL',
+        action: 'AUTH_LOGIN_FAILED_AMBIGUOUS_NAME',
         module: 'Authentication',
         outcome: 'FAILED',
         ipAddress: ip,
-        details: 'Login failed: unrecognized administrator email.',
+        details: 'Login failed: multiple administrator records match the provided administrator name.',
+      });
+      portalStore.pushNotification({
+        title: failCount >= 3 ? 'Repeated Failed Login Attempts Detected' : 'Failed Administrator Login Attempt',
+        category: 'SECURITY',
+        severity: failCount >= 3 ? 'HIGH' : 'MEDIUM',
+        source: 'AUTH_MONITOR',
+        actionPath: '/admin/audit-logs',
+        message: `Ambiguous administrator name "${safeIdentifier}" rejected from IP ${ip} (${failCount} failed attempt${failCount === 1 ? '' : 's'} in 10m).`,
+      });
+      res.status(401).json({
+        error: 'Multiple administrator accounts share this name. Sign in using a unique administrator name or email.',
+      });
+      return;
+    }
+
+    if (lookup.kind === 'none') {
+      const failCount = recordFailedLoginAttempt(ip);
+      portalStore.appendAudit({
+        actorId: 'unknown',
+        actorEmail: identifier.trim().toLowerCase(),
+        actorRole: 'UNAUTHENTICATED',
+        action: 'AUTH_LOGIN_FAILED_UNKNOWN_ADMIN',
+        module: 'Authentication',
+        outcome: 'FAILED',
+        ipAddress: ip,
+        details: 'Login failed: unrecognized administrator name or email.',
+      });
+      portalStore.pushNotification({
+        title: failCount >= 3 ? 'Repeated Failed Login Attempts Detected' : 'Failed Administrator Login Attempt',
+        category: 'SECURITY',
+        severity: failCount >= 3 ? 'HIGH' : 'MEDIUM',
+        source: 'AUTH_MONITOR',
+        actionPath: '/admin/audit-logs',
+        message: `Unrecognized administrator identifier "${safeIdentifier}" rejected from IP ${ip} (${failCount} failed attempt${failCount === 1 ? '' : 's'} in 10m).`,
       });
       res.status(401).json({ error: 'Invalid administrator credentials.' });
       return;
     }
 
-    const { admin, isEnvOverride } = match;
+    const { admin, isEnvOverride } = lookup;
     if (admin.status !== 'ACTIVE') {
       portalStore.appendAudit({
         actorId: admin.id,
@@ -740,6 +980,14 @@ export function createApiRouter() {
         outcome: 'DENIED',
         ipAddress: ip,
         details: 'Suspended administrator attempted sign-in.',
+      });
+      portalStore.pushNotification({
+        title: 'Suspended Administrator Sign-In Blocked',
+        category: 'SECURITY',
+        severity: 'HIGH',
+        source: 'AUTH_MONITOR',
+        actionPath: '/admin/admins',
+        message: `Blocked sign-in attempt for suspended administrator "${admin.name}" from IP ${ip}.`,
       });
       res.status(403).json({ error: 'This administrator account is suspended.' });
       return;
@@ -754,6 +1002,7 @@ export function createApiRouter() {
     }
 
     if (!passwordValid) {
+      const failCount = recordFailedLoginAttempt(ip);
       portalStore.appendAudit({
         actorId: admin.id,
         actorEmail: admin.email,
@@ -763,6 +1012,14 @@ export function createApiRouter() {
         outcome: 'FAILED',
         ipAddress: ip,
         details: 'Invalid password supplied during login.',
+      });
+      portalStore.pushNotification({
+        title: failCount >= 3 ? 'Repeated Failed Login Attempts Detected' : 'Failed Administrator Login Attempt',
+        category: 'SECURITY',
+        severity: failCount >= 3 ? 'HIGH' : 'MEDIUM',
+        source: 'AUTH_MONITOR',
+        actionPath: '/admin/audit-logs',
+        message: `Invalid password entered for "${admin.name}" from IP ${ip} (${failCount} failed attempt${failCount === 1 ? '' : 's'} in 10m).`,
       });
       res.status(401).json({ error: 'Invalid administrator credentials.' });
       return;
@@ -780,6 +1037,7 @@ export function createApiRouter() {
     res.json({
       twoFactorRequired: true,
       challengeToken,
+      adminName: admin.name,
       email: admin.email,
       role: admin.role,
       totpEnrollmentHint: {
@@ -795,6 +1053,17 @@ export function createApiRouter() {
     const ip = getClientIp(req);
     const rate = authRateLimiter.check(`2fa:${ip}`, 15, 15 * 60_000);
     if (!rate.allowed) {
+      const cooldown = alertCooldownLimiter.check(`2fa-ratelimit:${ip}`, 1, 2 * 60_000);
+      if (cooldown.allowed) {
+        portalStore.pushNotification({
+          title: '2FA Verification Rate Limit Triggered',
+          category: 'SECURITY',
+          severity: 'HIGH',
+          source: 'AUTH_MONITOR',
+          actionPath: '/admin/audit-logs',
+          message: `Excessive failed 2FA attempts from IP ${ip}. Verification locked for 15 minutes.`,
+        });
+      }
       res.status(429).json({ error: 'Too many 2FA verification attempts. Please wait 15 minutes.' });
       return;
     }
@@ -818,6 +1087,7 @@ export function createApiRouter() {
     }
 
     if (!verifyTotpCode(admin.totpSecret, code)) {
+      const failCount = recordFailedLoginAttempt(ip);
       portalStore.appendAudit({
         actorId: admin.id,
         actorEmail: admin.email,
@@ -827,6 +1097,14 @@ export function createApiRouter() {
         outcome: 'FAILED',
         ipAddress: ip,
         details: 'Invalid 6-digit TOTP verification code provided.',
+      });
+      portalStore.pushNotification({
+        title: failCount >= 3 ? 'Repeated Failed 2FA Attempts Detected' : 'Failed 2FA Verification Attempt',
+        category: 'SECURITY',
+        severity: failCount >= 3 ? 'HIGH' : 'MEDIUM',
+        source: 'AUTH_MONITOR',
+        actionPath: '/admin/audit-logs',
+        message: `Invalid 6-digit TOTP verification code submitted for "${admin.name}" from IP ${ip}.`,
       });
       res.status(401).json({ error: 'Invalid 6-digit verification code.' });
       return;
@@ -1183,94 +1461,328 @@ export function createApiRouter() {
     res.json({ revokedCount });
   });
 
-  // 2. Overview Dashboard
-  router.get('/overview', authenticate, requirePermission('overview:read', 'Overview Dashboard'), (_req, res) => {
-    const activeUsersCount = portalStore.users.filter((u) => u.accountStatus === 'ACTIVE').length;
-    const pendingAiCases = portalStore.aiSafetyCases.filter((c) => c.humanDecision === 'PENDING_HUMAN_REVIEW').length;
-    const openReports = portalStore.reports.filter((r) => r.status === 'OPEN' || r.status === 'UNDER_REVIEW').length;
-    const activeCreatorsCount = portalStore.plugCreators.filter((c) => c.verificationStatus === 'VERIFIED').length;
-    const activeSessions = portalStore.sessions.filter((s) => !s.revoked).length;
+  // 2. Overview Dashboard (Strict live database records; never fabricated)
+  router.get('/overview', authenticate, requirePermission('overview:read', 'Overview Dashboard'), async (_req, res) => {
+    const [usersRes, creatorsRes, reportsRes, aiRes, paymentsRes, supportRes, notificationsRes] = await Promise.all([
+      querySupabaseCandidateTables(['users', 'profiles'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['plug_creators', 'creators'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['reports', 'moderation_reports'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['ai_safety_cases', 'safety_cases'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['payments', 'transactions'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['support_tickets', 'tickets'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['admin_notifications', 'notifications'], portalStore.settings.supabaseUrl),
+    ]);
+
     const upstreamConnected = Boolean(portalStore.settings.upstreamApiBaseUrl);
-    const settledTxVolume = portalStore.payments
-      .filter((p) => p.status === 'SETTLED')
-      .reduce((acc, item) => acc + item.amountUsd, 0);
+    const dataSource = resolveDataSourceStatus(upstreamConnected, [
+      usersRes.status,
+      creatorsRes.status,
+      reportsRes.status,
+      aiRes.status,
+      paymentsRes.status,
+    ]);
+
+    const liveUsers = usersRes.status === 'live' ? mapSupabaseUsers(usersRes.rows) : portalStore.users;
+    const liveCreators = creatorsRes.status === 'live' ? mapSupabasePlugCreators(creatorsRes.rows) : portalStore.plugCreators;
+    const liveReports = reportsRes.status === 'live' ? mapSupabaseReports(reportsRes.rows) : portalStore.reports;
+    const liveAiCases = aiRes.status === 'live' ? mapSupabaseAiSafetyCases(aiRes.rows) : portalStore.aiSafetyCases;
+    const livePayments = paymentsRes.status === 'live' ? mapSupabasePayments(paymentsRes.rows) : portalStore.payments;
+    const liveTickets =
+      supportRes.status === 'live'
+        ? [...portalStore.supportTickets, ...mapSupabaseSupportTickets(supportRes.rows)]
+        : portalStore.supportTickets;
+    const liveNotifications =
+      notificationsRes.status === 'live'
+        ? [...portalStore.notifications, ...mapSupabaseNotifications(notificationsRes.rows)]
+        : portalStore.notifications;
+
+    const totalUsersCount = usersRes.status === 'live' ? (usersRes.totalCount ?? liveUsers.length) : null;
+    const activeUsersCount =
+      usersRes.status === 'live' ? liveUsers.filter((u) => u.accountStatus === 'ACTIVE').length : null;
+    const sevenDaysAgoMs = Date.now() - 7 * 86_400_000;
+    const newReg7dCount =
+      usersRes.status === 'live'
+        ? liveUsers.filter((u) => new Date(u.joinedAt).getTime() >= sevenDaysAgoMs).length
+        : null;
+
+    const pendingAiCases =
+      aiRes.status === 'live'
+        ? liveAiCases.filter((c) => c.humanDecision === 'PENDING_HUMAN_REVIEW').length
+        : portalStore.aiSafetyCases.length > 0
+          ? portalStore.aiSafetyCases.filter((c) => c.humanDecision === 'PENDING_HUMAN_REVIEW').length
+          : null;
+
+    const openReports =
+      reportsRes.status === 'live'
+        ? liveReports.filter((r) => r.status === 'OPEN' || r.status === 'UNDER_REVIEW').length
+        : portalStore.reports.length > 0
+          ? portalStore.reports.filter((r) => r.status === 'OPEN' || r.status === 'UNDER_REVIEW').length
+          : null;
+
+    const activeCreatorsCount =
+      creatorsRes.status === 'live'
+        ? liveCreators.filter((c) => c.verificationStatus === 'VERIFIED').length
+        : null;
+
+    const activeSessions = portalStore.sessions.filter((s) => !s.revoked).length;
+
+    const settledPayments = livePayments.filter((p) => p.status === 'SETTLED' && p.type !== 'REFUND');
+    const settledTxVolume =
+      paymentsRes.status === 'live'
+        ? settledPayments.reduce((acc, item) => acc + item.amountUsd, 0)
+        : null;
+    const txBatchCount = paymentsRes.status === 'live' ? (paymentsRes.totalCount ?? livePayments.length) : null;
+
+    const thirtyDaysAgoMs = Date.now() - 30 * 86_400_000;
+    const revenue30d =
+      paymentsRes.status === 'live'
+        ? settledPayments
+            .filter((p) => new Date(p.createdAt).getTime() >= thirtyDaysAgoMs)
+            .reduce((acc, item) => acc + item.amountUsd, 0)
+        : null;
+
+    // Build 7-day user registration & active series ONLY when live user rows exist
+    const dailyGrowthSeries: Array<{ day: string; activeUsers: number; registrations: number }> = [];
+    if (usersRes.status === 'live' && liveUsers.length > 0) {
+      for (let idx = 6; idx >= 0; idx--) {
+        const d = new Date(Date.now() - idx * 86_400_000);
+        const isoDate = d.toISOString().slice(0, 10);
+        const dayLabel = d.toLocaleDateString('en-US', { weekday: 'short' });
+        const dayEndMs = new Date(`${isoDate}T23:59:59.999Z`).getTime();
+        const cumulativeActive = liveUsers.filter(
+          (u) => u.accountStatus === 'ACTIVE' && new Date(u.joinedAt).getTime() <= dayEndMs
+        ).length;
+        const dayRegistrations = liveUsers.filter((u) => u.joinedAt.slice(0, 10) === isoDate).length;
+        dailyGrowthSeries.push({
+          day: dayLabel,
+          activeUsers: cumulativeActive,
+          registrations: dayRegistrations,
+        });
+      }
+    }
+
+    // Build revenue mix ONLY when live payment rows exist
+    const revenueMix: Array<{ label: string; value: number; displayValue: string }> = [];
+    if (paymentsRes.status === 'live' && livePayments.length > 0) {
+      const plugTotal = settledPayments
+        .filter((p) => p.type === 'PLUG_SUBSCRIPTION')
+        .reduce((a, b) => a + b.amountUsd, 0);
+      const hidieTotal = settledPayments
+        .filter((p) => p.type === 'HIDIE_BOOST')
+        .reduce((a, b) => a + b.amountUsd, 0);
+      const feesTotal = settledPayments.reduce((a, b) => a + b.feeUsd, 0);
+      const netTotal = Math.max(0, plugTotal + hidieTotal - feesTotal);
+      revenueMix.push(
+        { label: 'Plug Subscriptions', value: plugTotal, displayValue: formatUsdValue(plugTotal) },
+        { label: 'HIDIE Boosts', value: hidieTotal, displayValue: formatUsdValue(hidieTotal) },
+        { label: 'Net Revenue (After Fees)', value: netTotal, displayValue: formatUsdValue(netTotal) }
+      );
+    }
+
+    const totalOpenSupport = liveTickets.filter((t) => t.status !== 'RESOLVED').length;
 
     res.json({
-      previewMode: !upstreamConnected,
+      previewMode: dataSource !== 'SUPABASE_LIVE' && dataSource !== 'UPSTREAM_LIVE',
+      dataSource,
       kpis: [
-        { key: 'totalUsers', label: 'Total Users', value: '184,920', delta: '+4.8% 30d', accent: 'cyan' },
-        { key: 'activeUsers', label: 'Active Users', value: '142,840', delta: `${activeUsersCount} preview records`, accent: 'cyan' },
-        { key: 'newRegistrations', label: 'New Registrations (7d)', value: '6,418', delta: '+11.2% WoW', accent: 'purple' },
-        { key: 'pendingReports', label: 'Pending Reports', value: String(openReports), delta: `${pendingAiCases} AI safety pending`, accent: 'amber' },
-        { key: 'activeCreators', label: 'Active Creators', value: '4,120', delta: `${activeCreatorsCount} verified preview`, accent: 'magenta' },
-        { key: 'transactions', label: 'Transaction Overview', value: `${portalStore.payments.length} batches`, delta: `$${settledTxVolume.toFixed(2)} settled sample`, accent: 'purple' },
-        { key: 'revenueSummary', label: 'Revenue Summary (MRR)', value: '$128,450', delta: '+14.8% MoM', accent: 'magenta' },
-        { key: 'platformHealth', label: 'Platform Health', value: upstreamConnected ? 'Connected' : 'Nominal (Preview)', delta: 'Portal API Operational', accent: 'emerald' },
+        {
+          key: 'totalUsers',
+          label: 'Total Users',
+          value: formatCountValue(totalUsersCount),
+          delta: usersRes.status === 'live' ? 'Verified Supabase records' : 'Database table not connected',
+          accent: 'cyan',
+        },
+        {
+          key: 'activeUsers',
+          label: 'Active Users',
+          value: formatCountValue(activeUsersCount),
+          delta: usersRes.status === 'live' ? 'Active status accounts' : 'Database table not connected',
+          accent: 'cyan',
+        },
+        {
+          key: 'newRegistrations',
+          label: 'New Registrations (7d)',
+          value: formatCountValue(newReg7dCount),
+          delta: usersRes.status === 'live' ? 'Last 7 days' : 'Database table not connected',
+          accent: 'purple',
+        },
+        {
+          key: 'pendingReports',
+          label: 'Pending Reports',
+          value: formatCountValue(openReports),
+          delta:
+            pendingAiCases !== null
+              ? `${pendingAiCases} AI safety pending`
+              : reportsRes.status === 'live'
+                ? 'Open moderation queue'
+                : 'Database table not connected',
+          accent: 'amber',
+        },
+        {
+          key: 'activeCreators',
+          label: 'Verified Plug Creators',
+          value: formatCountValue(activeCreatorsCount),
+          delta: creatorsRes.status === 'live' ? 'Verified 18+ creators' : 'Database table not connected',
+          accent: 'magenta',
+        },
+        {
+          key: 'transactions',
+          label: 'Recorded Transactions',
+          value: formatCountValue(txBatchCount),
+          delta:
+            settledTxVolume !== null
+              ? `${formatUsdValue(settledTxVolume)} settled`
+              : 'Database table not connected',
+          accent: 'purple',
+        },
+        {
+          key: 'revenueSummary',
+          label: '30-Day Settled Volume',
+          value: formatUsdValue(revenue30d),
+          delta: paymentsRes.status === 'live' ? 'Last 30 days' : 'Database table not connected',
+          accent: 'magenta',
+        },
+        {
+          key: 'platformHealth',
+          label: 'Platform Health',
+          value:
+            dataSource === 'UPSTREAM_LIVE'
+              ? 'Upstream Live'
+              : dataSource === 'SUPABASE_LIVE'
+                ? 'Supabase Live'
+                : 'API Operational',
+          delta: `${activeSessions} active admin session(s)`,
+          accent: 'emerald',
+        },
       ],
       operationalCounters: {
-        pendingAiCases,
-        openReports,
+        pendingAiCases: pendingAiCases ?? 0,
+        openReports: openReports ?? 0,
         activeAdminSessions: activeSessions,
-        openSupportTickets: portalStore.supportTickets.filter((t) => t.status !== 'RESOLVED').length,
+        openSupportTickets: totalOpenSupport,
       },
-      importantAlerts: [
-        ...portalStore.notifications
-          .filter((n) => !n.read)
-          .slice(0, 3)
-          .map((n) => ({
-            id: n.id,
-            title: n.title,
-            category: n.category,
-            severity: n.severity,
-            message: n.message,
-            timestamp: n.createdAt,
-          })),
-      ],
-      dailyGrowthSeries: [
-        { day: 'Mon', activeUsers: 132400, registrations: 840 },
-        { day: 'Tue', activeUsers: 134900, registrations: 910 },
-        { day: 'Wed', activeUsers: 136200, registrations: 880 },
-        { day: 'Thu', activeUsers: 138800, registrations: 945 },
-        { day: 'Fri', activeUsers: 140500, registrations: 1012 },
-        { day: 'Sat', activeUsers: 141900, registrations: 938 },
-        { day: 'Sun', activeUsers: 142840, registrations: 893 },
-      ],
-      revenueMix: [
-        { label: 'Plug Subscriptions', value: 101200, displayValue: '$101,200' },
-        { label: 'HIDIE Boosts', value: 27250, displayValue: '$27,250' },
-        { label: 'Net Margin', value: 87900, displayValue: '$87,900' },
-      ],
+      importantAlerts: liveNotifications
+        .filter((n) => !n.read)
+        .slice(0, 5)
+        .map((n) => ({
+          id: n.id,
+          title: n.title,
+          category: n.category,
+          severity: n.severity,
+          message: n.message,
+          timestamp: n.createdAt,
+        })),
+      dailyGrowthSeries,
+      revenueMix,
       recentAuditEvents: portalStore.auditLogs.slice(0, 6),
     });
   });
 
-  // 2b. Platform Analytics (Daily Active Users, Moderation Activity & Usage Metrics + CSV Export)
-  const buildAnalyticsPayload = (rangeParam: unknown) => {
+  // 2b. Platform Analytics (Strictly backed by verified database records; zero synthetic data)
+  const buildAnalyticsPayload = async (rangeParam: unknown) => {
     const range: '7d' | '14d' | '30d' =
       rangeParam === '7d' || rangeParam === '30d' ? rangeParam : '14d';
     const daysCount = range === '7d' ? 7 : range === '30d' ? 30 : 14;
+
+    const [usersRes, contentRes, aiRes, reportsRes, k10Res, hidieRes] = await Promise.all([
+      querySupabaseCandidateTables(['users', 'profiles'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['content_items', 'posts'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['ai_safety_cases', 'safety_cases'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['reports', 'moderation_reports'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['k10_threads', 'message_threads', 'conversations'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['hidie_posts', 'hidies'], portalStore.settings.supabaseUrl),
+    ]);
+
+    const anyLive = [usersRes, contentRes, aiRes, reportsRes, k10Res, hidieRes].some(
+      (r) => r.status === 'live'
+    );
+    const dataSource = resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [
+      usersRes.status,
+      contentRes.status,
+      aiRes.status,
+      reportsRes.status,
+      k10Res.status,
+      hidieRes.status,
+    ]);
+
+    const liveUsers = usersRes.status === 'live' ? mapSupabaseUsers(usersRes.rows) : [];
+    const liveContent = contentRes.status === 'live' ? mapSupabaseContentItems(contentRes.rows) : [];
+    const liveAi = aiRes.status === 'live' ? mapSupabaseAiSafetyCases(aiRes.rows) : [];
+    const liveReports = reportsRes.status === 'live' ? mapSupabaseReports(reportsRes.rows) : [];
+    const liveK10 = k10Res.status === 'live' ? mapSupabaseK10Threads(k10Res.rows) : [];
+    const liveHidie = hidieRes.status === 'live' ? mapSupabaseHidiePosts(hidieRes.rows) : [];
+
+    const hasAnyRecords =
+      liveUsers.length > 0 ||
+      liveContent.length > 0 ||
+      liveAi.length > 0 ||
+      liveReports.length > 0 ||
+      liveK10.length > 0 ||
+      liveHidie.length > 0;
+
+    if (!anyLive || !hasAnyRecords) {
+      return {
+        previewMode: !anyLive,
+        dataSource,
+        range,
+        summary: {
+          avgDau: anyLive ? 0 : null,
+          dauChangePct: null as number | null,
+          moderationActionsTotal: anyLive ? 0 : null,
+          avgModerationSlaMinutes: null as number | null,
+          totalPlatformEvents: anyLive ? 0 : null,
+          k10EphemeralCompliancePct:
+            k10Res.status === 'live' && liveK10.length > 0 ? 100 : null,
+        },
+        dailySeries: [] as Array<{
+          date: string;
+          label: string;
+          dailyActiveUsers: number;
+          newRegistrations: number;
+          contentModerated: number;
+          aiFlagsReviewed: number;
+          reportsResolved: number;
+          k10ThreadsActive: number;
+          hidieDeliveries: number;
+          plugStreams: number;
+        }>,
+        moderationBreakdown: [] as Array<{ category: string; flagged: number; resolved: number }>,
+      };
+    }
+
     const now = Date.now();
-
-    const baseModeration =
-      portalStore.aiSafetyCases.length + portalStore.reports.length + portalStore.hidiePosts.length;
-    const activeK10 = portalStore.k10Threads.filter((t) => t.status === 'ACTIVE_COUNTDOWN').length;
-
     const dailySeries = Array.from({ length: daysCount }, (_, idx) => {
       const offsetDays = daysCount - 1 - idx;
       const d = new Date(now - offsetDays * 86_400_000);
       const isoDate = d.toISOString().slice(0, 10);
+      const dayEndMs = new Date(`${isoDate}T23:59:59.999Z`).getTime();
       const label = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      const wave = Math.sin((idx + 1) * 0.55) * 0.045;
-      const growthTrend = idx * 420;
 
-      const dailyActiveUsers = Math.round(131_500 + growthTrend + wave * 18_000);
-      const newRegistrations = Math.round(820 + idx * 14 + Math.cos(idx * 0.8) * 65);
-      const aiFlagsReviewed = Math.round(44 + baseModeration * 2 + Math.abs(Math.sin(idx * 0.9)) * 26);
-      const reportsResolved = Math.round(31 + Math.abs(Math.cos(idx * 0.7)) * 22);
-      const contentModerated = Math.round(aiFlagsReviewed + reportsResolved + 18 + (idx % 5) * 4);
-      const k10ThreadsActive = Math.round(28_400 + activeK10 * 120 + idx * 190 + Math.sin(idx) * 640);
-      const hidieDeliveries = Math.round(14_200 + idx * 135 + Math.cos(idx * 0.6) * 480);
-      const plugStreams = Math.round(19_800 + idx * 210 + Math.sin(idx * 0.5) * 720);
+      const newRegistrations = liveUsers.filter((u) => u.joinedAt.slice(0, 10) === isoDate).length;
+      const dailyActiveUsers = liveUsers.filter(
+        (u) => u.accountStatus === 'ACTIVE' && new Date(u.joinedAt).getTime() <= dayEndMs
+      ).length;
+      const aiFlagsReviewed = liveAi.filter(
+        (c) => (c.decidedAt || c.flaggedAt).slice(0, 10) === isoDate && c.humanDecision !== 'PENDING_HUMAN_REVIEW'
+      ).length;
+      const reportsResolved = liveReports.filter(
+        (r) => r.createdAt.slice(0, 10) === isoDate && (r.status === 'RESOLVED_ACTIONED' || r.status === 'DISMISSED')
+      ).length;
+      const contentModerated =
+        liveContent.filter(
+          (c) => c.createdAt.slice(0, 10) === isoDate && (c.visibility === 'RESTRICTED' || c.visibility === 'REMOVED')
+        ).length +
+        aiFlagsReviewed +
+        reportsResolved;
+      const k10ThreadsActive = liveK10.filter(
+        (t) => t.lastActivityAt.slice(0, 10) === isoDate && t.status === 'ACTIVE_COUNTDOWN'
+      ).length;
+      const hidieDeliveries = liveHidie.filter(
+        (h) => h.createdAt.slice(0, 10) === isoDate && h.status === 'DELIVERED'
+      ).length;
+      const plugStreams = liveContent.filter(
+        (c) => c.createdAt.slice(0, 10) === isoDate && c.storageBucket === 'plug'
+      ).length;
 
       return {
         date: isoDate,
@@ -1293,53 +1805,65 @@ export function createApiRouter() {
       0
     );
 
-    const firstDau = dailySeries[0]?.dailyActiveUsers || 1;
-    const lastDau = dailySeries[dailySeries.length - 1]?.dailyActiveUsers || firstDau;
-    const dauChangePct = Number((((lastDau - firstDau) / firstDau) * 100).toFixed(1));
+    const firstDau = dailySeries[0]?.dailyActiveUsers || 0;
+    const lastDau = dailySeries[dailySeries.length - 1]?.dailyActiveUsers || 0;
+    const dauChangePct =
+      firstDau > 0 ? Number((((lastDau - firstDau) / firstDau) * 100).toFixed(1)) : null;
+
+    const k10CompliantCount = liveK10.filter(
+      (t) => t.disappearanceRuleHours === 6
+    ).length;
+    const k10CompliancePct =
+      liveK10.length > 0 ? Math.round((k10CompliantCount / liveK10.length) * 100) : null;
+
+    // Real SLA minutes calculated strictly from AI Safety flaggedAt -> decidedAt timestamps
+    const resolvedAiDurations = liveAi
+      .filter((c) => c.decidedAt && c.flaggedAt)
+      .map((c) => Math.max(0, Math.round((new Date(c.decidedAt!).getTime() - new Date(c.flaggedAt).getTime()) / 60_000)));
+    const avgModerationSlaMinutes =
+      resolvedAiDurations.length > 0
+        ? Math.round(resolvedAiDurations.reduce((a, b) => a + b, 0) / resolvedAiDurations.length)
+        : null;
 
     return {
-      previewMode: !portalStore.settings.upstreamApiBaseUrl,
+      previewMode: !anyLive,
+      dataSource,
       range,
       summary: {
-        avgDau: Math.round(totalDau / Math.max(dailySeries.length, 1)),
+        avgDau: usersRes.status === 'live' ? Math.round(totalDau / Math.max(dailySeries.length, 1)) : null,
         dauChangePct,
         moderationActionsTotal: totalModActions,
-        avgModerationSlaMinutes: 14,
+        avgModerationSlaMinutes,
         totalPlatformEvents,
-        k10EphemeralCompliancePct: 100,
+        k10EphemeralCompliancePct: k10CompliancePct,
       },
       dailySeries,
       moderationBreakdown: [
         {
           category: 'AI Safety Triage',
-          flagged: dailySeries.reduce((a, r) => a + r.aiFlagsReviewed, 0),
-          resolved: Math.round(dailySeries.reduce((a, r) => a + r.aiFlagsReviewed, 0) * 0.92),
+          flagged: liveAi.length,
+          resolved: liveAi.filter((c) => c.humanDecision !== 'PENDING_HUMAN_REVIEW').length,
         },
         {
           category: 'User Reports',
-          flagged: Math.round(dailySeries.reduce((a, r) => a + r.reportsResolved, 0) * 1.12),
-          resolved: dailySeries.reduce((a, r) => a + r.reportsResolved, 0),
+          flagged: liveReports.length,
+          resolved: liveReports.filter((r) => r.status === 'RESOLVED_ACTIONED' || r.status === 'DISMISSED').length,
         },
         {
           category: 'HIDIE Policy Guard',
-          flagged: Math.round(daysCount * 19),
-          resolved: Math.round(daysCount * 18),
-        },
-        {
-          category: 'Plug 18+ Review',
-          flagged: Math.round(daysCount * 11),
-          resolved: Math.round(daysCount * 11),
+          flagged: liveHidie.filter((h) => h.status === 'FLAGGED' || h.status === 'REMOVED').length,
+          resolved: liveHidie.filter((h) => h.status === 'REMOVED').length,
         },
       ],
     };
   };
 
-  router.get('/analytics', authenticate, requirePermission('overview:read', 'Platform Analytics'), (req, res) => {
-    res.json(buildAnalyticsPayload(req.query.range));
+  router.get('/analytics', authenticate, requirePermission('overview:read', 'Platform Analytics'), async (req, res) => {
+    res.json(await buildAnalyticsPayload(req.query.range));
   });
 
-  router.get('/analytics/export', authenticate, requirePermission('overview:read', 'Platform Analytics'), (req: AuthenticatedRequest, res) => {
-    const payload = buildAnalyticsPayload(req.query.range);
+  router.get('/analytics/export', authenticate, requirePermission('overview:read', 'Platform Analytics'), async (req: AuthenticatedRequest, res) => {
+    const payload = await buildAnalyticsPayload(req.query.range);
     const format = typeof req.query.format === 'string' ? req.query.format.toLowerCase() : 'csv';
 
     portalStore.appendAudit({
@@ -1403,7 +1927,7 @@ export function createApiRouter() {
   });
 
   // Global permission-scoped search across portal entities
-  router.get('/search', authenticate, (req: AuthenticatedRequest, res) => {
+  router.get('/search', authenticate, async (req: AuthenticatedRequest, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
     if (!q || q.length > 80) {
       res.json({ results: [] });
@@ -1413,8 +1937,33 @@ export function createApiRouter() {
     const results: Array<{ id: string; type: string; title: string; subtitle: string; route: string }> = [];
     const perms = req.permissions || [];
 
+    const [usersRes, creatorsRes, reportsRes, supportRes] = await Promise.all([
+      perms.includes('users:read')
+        ? querySupabaseCandidateTables(['users', 'profiles'], portalStore.settings.supabaseUrl, 100)
+        : Promise.resolve({ status: 'unconfigured' as const, rows: [], totalCount: null }),
+      perms.includes('plug:read')
+        ? querySupabaseCandidateTables(['plug_creators', 'creators'], portalStore.settings.supabaseUrl, 100)
+        : Promise.resolve({ status: 'unconfigured' as const, rows: [], totalCount: null }),
+      perms.includes('reports:read')
+        ? querySupabaseCandidateTables(['reports', 'moderation_reports'], portalStore.settings.supabaseUrl, 100)
+        : Promise.resolve({ status: 'unconfigured' as const, rows: [], totalCount: null }),
+      perms.includes('support:read')
+        ? querySupabaseCandidateTables(['support_tickets', 'tickets'], portalStore.settings.supabaseUrl, 100)
+        : Promise.resolve({ status: 'unconfigured' as const, rows: [], totalCount: null }),
+    ]);
+
+    const searchableUsers = usersRes.status === 'live' ? mapSupabaseUsers(usersRes.rows) : portalStore.users;
+    const searchableCreators =
+      creatorsRes.status === 'live' ? mapSupabasePlugCreators(creatorsRes.rows) : portalStore.plugCreators;
+    const searchableReports =
+      reportsRes.status === 'live' ? mapSupabaseReports(reportsRes.rows) : portalStore.reports;
+    const searchableTickets =
+      supportRes.status === 'live'
+        ? [...portalStore.supportTickets, ...mapSupabaseSupportTickets(supportRes.rows)]
+        : portalStore.supportTickets;
+
     if (perms.includes('users:read')) {
-      for (const u of portalStore.users) {
+      for (const u of searchableUsers) {
         if (
           u.handle.toLowerCase().includes(q) ||
           u.displayName.toLowerCase().includes(q) ||
@@ -1432,7 +1981,7 @@ export function createApiRouter() {
     }
 
     if (perms.includes('plug:read')) {
-      for (const c of portalStore.plugCreators) {
+      for (const c of searchableCreators) {
         if (c.displayName.toLowerCase().includes(q) || c.handle.toLowerCase().includes(q)) {
           results.push({
             id: c.id,
@@ -1446,7 +1995,7 @@ export function createApiRouter() {
     }
 
     if (perms.includes('reports:read')) {
-      for (const r of portalStore.reports) {
+      for (const r of searchableReports) {
         if (r.category.toLowerCase().includes(q) || r.reportedHandle.toLowerCase().includes(q)) {
           results.push({
             id: r.id,
@@ -1460,7 +2009,7 @@ export function createApiRouter() {
     }
 
     if (perms.includes('support:read')) {
-      for (const t of portalStore.supportTickets) {
+      for (const t of searchableTickets) {
         if (
           t.ticketNumber.toLowerCase().includes(q) ||
           t.subject.toLowerCase().includes(q) ||
@@ -1494,35 +2043,81 @@ export function createApiRouter() {
     res.json({ results: results.slice(0, 12) });
   });
 
-  // 3. Business Intelligence
-  router.get('/bi', authenticate, requirePermission('bi:read', 'Business Intelligence'), (_req, res) => {
+  // 3. Business Intelligence (Strictly backed by verified database records)
+  router.get('/bi', authenticate, requirePermission('bi:read', 'Business Intelligence'), async (_req, res) => {
+    const [usersRes, hidieRes] = await Promise.all([
+      querySupabaseCandidateTables(['users', 'profiles'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['hidie_posts', 'hidies'], portalStore.settings.supabaseUrl),
+    ]);
+
+    const dataSource = resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [
+      usersRes.status,
+      hidieRes.status,
+    ]);
+
+    const liveUsers = usersRes.status === 'live' ? mapSupabaseUsers(usersRes.rows) : [];
+    const liveHidie = hidieRes.status === 'live' ? mapSupabaseHidiePosts(hidieRes.rows) : [];
+
+    // Regional distribution strictly from live users
+    const regionalMap = new Map<string, number>();
+    for (const u of liveUsers) {
+      const reg = u.region || 'Unspecified';
+      regionalMap.set(reg, (regionalMap.get(reg) || 0) + 1);
+    }
+    const totalRegionalUsers = liveUsers.length;
+    const regionalDistribution =
+      totalRegionalUsers > 0
+        ? Array.from(regionalMap.entries())
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 6)
+            .map(([region, users]) => ({
+              region,
+              sharePct: Math.round((users / totalRegionalUsers) * 100),
+              users,
+            }))
+        : [];
+
+    // HIDIE delivery channel split strictly from live HIDIE records
+    const totalHidie = liveHidie.length;
+    const channelSplit =
+      totalHidie > 0
+        ? [
+            {
+              label: 'KONVA In-App HIDIE',
+              value: Math.round(
+                (liveHidie.filter((h) => h.deliveryChannel === 'KONVA_IN_APP').length / totalHidie) * 100
+              ),
+            },
+            {
+              label: 'Explicit WhatsApp HIDIE',
+              value: Math.round(
+                (liveHidie.filter((h) => h.deliveryChannel === 'WHATSAPP_EXPLICIT').length / totalHidie) *
+                  100
+              ),
+            },
+          ]
+        : [];
+
     res.json({
-      previewMode: !portalStore.settings.upstreamApiBaseUrl,
-      retentionCohorts: [
-        { cohort: 'Week 1', retentionPct: 78.4, dauMauRatio: 0.54 },
-        { cohort: 'Week 2', retentionPct: 69.2, dauMauRatio: 0.52 },
-        { cohort: 'Week 3', retentionPct: 64.1, dauMauRatio: 0.51 },
-        { cohort: 'Week 4', retentionPct: 61.8, dauMauRatio: 0.53 },
-      ],
-      regionalDistribution: [
-        { region: 'West Africa (NG / GH)', sharePct: 44, users: 62850 },
-        { region: 'United Kingdom & Europe', sharePct: 24, users: 34280 },
-        { region: 'North America', sharePct: 21, users: 29996 },
-        { region: 'Other Regions', sharePct: 11, users: 15714 },
-      ],
-      channelSplit: [
-        { label: 'KONVA In-App HIDIE', value: 68 },
-        { label: 'Explicit WhatsApp HIDIE', value: 32 },
-      ],
+      previewMode: dataSource !== 'SUPABASE_LIVE' && dataSource !== 'UPSTREAM_LIVE',
+      dataSource,
+      retentionCohorts: [] as Array<{ cohort: string; retentionPct: number; dauMauRatio: number }>,
+      regionalDistribution,
+      channelSplit,
     });
   });
 
   // 4. User Management (Soft deletion first, recovery window, legal hold)
-  router.get('/users', authenticate, requirePermission('users:read', 'User Management'), (_req, res) => {
+  router.get('/users', authenticate, requirePermission('users:read', 'User Management'), async (_req, res) => {
+    const usersRes = await querySupabaseCandidateTables(['users', 'profiles'], portalStore.settings.supabaseUrl);
+    const dataSource = resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [usersRes.status]);
+    const users = usersRes.status === 'live' ? mapSupabaseUsers(usersRes.rows) : portalStore.users;
+
     res.json({
-      previewMode: !portalStore.settings.upstreamApiBaseUrl,
+      previewMode: dataSource !== 'SUPABASE_LIVE' && dataSource !== 'UPSTREAM_LIVE',
+      dataSource,
       recoveryWindowDays: portalStore.settings.softDeleteRecoveryDays,
-      users: portalStore.users,
+      users,
     });
   });
 
@@ -1733,10 +2328,14 @@ export function createApiRouter() {
   });
 
   // 5. HIDIE Management
-  router.get('/hidie', authenticate, requirePermission('hidie:read', 'HIDIE Management'), (_req, res) => {
+  router.get('/hidie', authenticate, requirePermission('hidie:read', 'HIDIE Management'), async (_req, res) => {
+    const hidieRes = await querySupabaseCandidateTables(['hidie_posts', 'hidies'], portalStore.settings.supabaseUrl);
+    const dataSource = resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [hidieRes.status]);
+    const posts = hidieRes.status === 'live' ? mapSupabaseHidiePosts(hidieRes.rows) : portalStore.hidiePosts;
     res.json({
-      previewMode: !portalStore.settings.upstreamApiBaseUrl,
-      posts: portalStore.hidiePosts,
+      previewMode: dataSource !== 'SUPABASE_LIVE' && dataSource !== 'UPSTREAM_LIVE',
+      dataSource,
+      posts,
       rules: {
         whatsappRequiresExplicitSenderChoice: true,
         unregisteredRecipientsBlockedFromComments: true,
@@ -1806,10 +2405,15 @@ export function createApiRouter() {
   });
 
   // 6. Plug Creator Management
-  router.get('/plug', authenticate, requirePermission('plug:read', 'Plug Creator Management'), (_req, res) => {
+  router.get('/plug', authenticate, requirePermission('plug:read', 'Plug Creator Management'), async (_req, res) => {
+    const creatorsRes = await querySupabaseCandidateTables(['plug_creators', 'creators'], portalStore.settings.supabaseUrl);
+    const dataSource = resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [creatorsRes.status]);
+    const creators =
+      creatorsRes.status === 'live' ? mapSupabasePlugCreators(creatorsRes.rows) : portalStore.plugCreators;
     res.json({
-      previewMode: !portalStore.settings.upstreamApiBaseUrl,
-      creators: portalStore.plugCreators,
+      previewMode: dataSource !== 'SUPABASE_LIVE' && dataSource !== 'UPSTREAM_LIVE',
+      dataSource,
+      creators,
     });
   });
 
@@ -1867,10 +2471,15 @@ export function createApiRouter() {
   });
 
   // 7. Content Management
-  router.get('/content', authenticate, requirePermission('content:read', 'Content Management'), (_req, res) => {
+  router.get('/content', authenticate, requirePermission('content:read', 'Content Management'), async (_req, res) => {
+    const contentRes = await querySupabaseCandidateTables(['content_items', 'posts'], portalStore.settings.supabaseUrl);
+    const dataSource = resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [contentRes.status]);
+    const items =
+      contentRes.status === 'live' ? mapSupabaseContentItems(contentRes.rows) : portalStore.contentItems;
     res.json({
-      previewMode: !portalStore.settings.upstreamApiBaseUrl,
-      items: portalStore.contentItems,
+      previewMode: dataSource !== 'SUPABASE_LIVE' && dataSource !== 'UPSTREAM_LIVE',
+      dataSource,
+      items,
     });
   });
 
@@ -2140,11 +2749,15 @@ export function createApiRouter() {
   });
 
   // 8. Messaging Management (K10 + 6-hour disappearance rule)
-  router.get('/messaging', authenticate, requirePermission('messaging:read', 'Messaging Management'), (_req, res) => {
+  router.get('/messaging', authenticate, requirePermission('messaging:read', 'Messaging Management'), async (_req, res) => {
+    const k10Res = await querySupabaseCandidateTables(['k10_threads', 'message_threads', 'conversations'], portalStore.settings.supabaseUrl);
+    const dataSource = resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [k10Res.status]);
+    const threads = k10Res.status === 'live' ? mapSupabaseK10Threads(k10Res.rows) : portalStore.k10Threads;
     res.json({
-      previewMode: !portalStore.settings.upstreamApiBaseUrl,
+      previewMode: dataSource !== 'SUPABASE_LIVE' && dataSource !== 'UPSTREAM_LIVE',
+      dataSource,
       disappearanceRuleHours: portalStore.settings.k10DisappearanceHours,
-      threads: portalStore.k10Threads,
+      threads,
     });
   });
 
@@ -2197,7 +2810,9 @@ export function createApiRouter() {
   });
 
   // 9. Parental Control — STRICTLY SUPER ADMIN ONLY
-  router.get('/parental-control', authenticate, requireSuperAdminOnly('Parental Control'), (req: AuthenticatedRequest, res) => {
+  router.get('/parental-control', authenticate, requireSuperAdminOnly('Parental Control'), async (req: AuthenticatedRequest, res) => {
+    const parentalRes = await querySupabaseCandidateTables(['parental_investigations'], portalStore.settings.supabaseUrl);
+    const dataSource = resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [parentalRes.status]);
     portalStore.appendAudit({
       actorId: req.admin!.id,
       actorEmail: req.admin!.email,
@@ -2209,7 +2824,8 @@ export function createApiRouter() {
       details: 'Super Admin accessed Parental Control safety investigation registry.',
     });
     res.json({
-      previewMode: !portalStore.settings.upstreamApiBaseUrl,
+      previewMode: dataSource !== 'SUPABASE_LIVE' && dataSource !== 'UPSTREAM_LIVE',
+      dataSource,
       investigations: portalStore.parentalInvestigations,
       policyDisclosure:
         'All authorized safety-related inbox investigations require a mandatory documented reason, Super Admin authorization, complete access history, and user safety-monitoring disclosure.',
@@ -2340,10 +2956,14 @@ export function createApiRouter() {
   });
 
   // 10. AI Safety Centre (Human moderators make final decisions + appeals)
-  router.get('/ai-safety', authenticate, requirePermission('ai_safety:read', 'AI Safety Centre'), (_req, res) => {
+  router.get('/ai-safety', authenticate, requirePermission('ai_safety:read', 'AI Safety Centre'), async (_req, res) => {
+    const aiRes = await querySupabaseCandidateTables(['ai_safety_cases', 'safety_cases'], portalStore.settings.supabaseUrl);
+    const dataSource = resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [aiRes.status]);
+    const cases = aiRes.status === 'live' ? mapSupabaseAiSafetyCases(aiRes.rows) : portalStore.aiSafetyCases;
     res.json({
-      previewMode: !portalStore.settings.upstreamApiBaseUrl,
-      cases: portalStore.aiSafetyCases,
+      previewMode: dataSource !== 'SUPABASE_LIVE' && dataSource !== 'UPSTREAM_LIVE',
+      dataSource,
+      cases,
     });
   });
 
@@ -2411,10 +3031,14 @@ export function createApiRouter() {
   });
 
   // 11. Reports and Moderation
-  router.get('/reports', authenticate, requirePermission('reports:read', 'Reports and Moderation'), (_req, res) => {
+  router.get('/reports', authenticate, requirePermission('reports:read', 'Reports and Moderation'), async (_req, res) => {
+    const reportsRes = await querySupabaseCandidateTables(['reports', 'moderation_reports'], portalStore.settings.supabaseUrl);
+    const dataSource = resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [reportsRes.status]);
+    const reports = reportsRes.status === 'live' ? mapSupabaseReports(reportsRes.rows) : portalStore.reports;
     res.json({
-      previewMode: !portalStore.settings.upstreamApiBaseUrl,
-      reports: portalStore.reports,
+      previewMode: dataSource !== 'SUPABASE_LIVE' && dataSource !== 'UPSTREAM_LIVE',
+      dataSource,
+      reports,
     });
   });
 
@@ -2446,10 +3070,14 @@ export function createApiRouter() {
   });
 
   // 12. Payments and Transactions
-  router.get('/payments', authenticate, requirePermission('payments:read', 'Payments and Transactions'), (_req, res) => {
+  router.get('/payments', authenticate, requirePermission('payments:read', 'Payments and Transactions'), async (_req, res) => {
+    const payRes = await querySupabaseCandidateTables(['payments', 'transactions'], portalStore.settings.supabaseUrl);
+    const dataSource = resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [payRes.status]);
+    const transactions = payRes.status === 'live' ? mapSupabasePayments(payRes.rows) : portalStore.payments;
     res.json({
-      previewMode: !portalStore.settings.upstreamApiBaseUrl,
-      transactions: portalStore.payments,
+      previewMode: dataSource !== 'SUPABASE_LIVE' && dataSource !== 'UPSTREAM_LIVE',
+      dataSource,
+      transactions,
     });
   });
 
@@ -2531,59 +3159,224 @@ export function createApiRouter() {
     res.json({ transaction: tx });
   });
 
-  // 13. Revenue Analytics
-  router.get('/revenue', authenticate, requirePermission('revenue:read', 'Revenue Analytics'), (_req, res) => {
+  // 13. Revenue Analytics (Strictly calculated from verified live payment records; zero fabricated numbers)
+  router.get('/revenue', authenticate, requirePermission('revenue:read', 'Revenue Analytics'), async (_req, res) => {
+    const [payRes, usersRes] = await Promise.all([
+      querySupabaseCandidateTables(['payments', 'transactions'], portalStore.settings.supabaseUrl),
+      querySupabaseCandidateTables(['users', 'profiles'], portalStore.settings.supabaseUrl),
+    ]);
+
+    const dataSource = resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [payRes.status]);
+    const livePayments = payRes.status === 'live' ? mapSupabasePayments(payRes.rows) : [];
+    const totalUsers = usersRes.status === 'live' ? (usersRes.totalCount ?? usersRes.rows.length) : null;
+
+    if (payRes.status !== 'live' || livePayments.length === 0) {
+      res.json({
+        previewMode: payRes.status !== 'live',
+        dataSource,
+        monthlySeries: [] as Array<{
+          month: string;
+          plugSubscriptions: number;
+          hidieBoosts: number;
+          netMargin: number;
+        }>,
+        summary: {
+          mrrUsd: payRes.status === 'live' ? 0 : null,
+          creatorPayoutRatioPct: null as number | null,
+          arpuUsd: payRes.status === 'live' && totalUsers && totalUsers > 0 ? 0 : null,
+          chargebackRatePct: null as number | null,
+        },
+      });
+      return;
+    }
+
+    const monthlyMap = new Map<
+      string,
+      { label: string; plugSubscriptions: number; hidieBoosts: number; fees: number }
+    >();
+    for (const tx of livePayments) {
+      if (tx.status !== 'SETTLED' || tx.type === 'REFUND' || tx.type === 'CREATOR_PAYOUT') continue;
+      const monthKey = tx.createdAt.slice(0, 7);
+      const monthLabel = new Date(tx.createdAt).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+      const bucket = monthlyMap.get(monthKey) || {
+        label: monthLabel,
+        plugSubscriptions: 0,
+        hidieBoosts: 0,
+        fees: 0,
+      };
+      if (tx.type === 'PLUG_SUBSCRIPTION') bucket.plugSubscriptions += tx.amountUsd;
+      if (tx.type === 'HIDIE_BOOST') bucket.hidieBoosts += tx.amountUsd;
+      bucket.fees += tx.feeUsd;
+      monthlyMap.set(monthKey, bucket);
+    }
+
+    const monthlySeries = Array.from(monthlyMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-6)
+      .map(([, v]) => ({
+        month: v.label,
+        plugSubscriptions: Number(v.plugSubscriptions.toFixed(2)),
+        hidieBoosts: Number(v.hidieBoosts.toFixed(2)),
+        netMargin: Number(Math.max(0, v.plugSubscriptions + v.hidieBoosts - v.fees).toFixed(2)),
+      }));
+
+    const settledSubsTotal = livePayments
+      .filter((t) => t.status === 'SETTLED' && t.type === 'PLUG_SUBSCRIPTION')
+      .reduce((a, b) => a + b.amountUsd, 0);
+    const settledPayoutsTotal = livePayments
+      .filter((t) => t.status === 'SETTLED' && t.type === 'CREATOR_PAYOUT')
+      .reduce((a, b) => a + b.amountUsd, 0);
+    const settledGross = livePayments
+      .filter((t) => t.status === 'SETTLED' && (t.type === 'PLUG_SUBSCRIPTION' || t.type === 'HIDIE_BOOST'))
+      .reduce((a, b) => a + b.amountUsd, 0);
+    const disputedCount = livePayments.filter((t) => t.status === 'DISPUTED').length;
+
+    const latestMonthBucket = monthlySeries[monthlySeries.length - 1];
     res.json({
-      previewMode: !portalStore.settings.upstreamApiBaseUrl,
-      monthlySeries: [
-        { month: 'Jun', plugSubscriptions: 62400, hidieBoosts: 14200, netMargin: 51800 },
-        { month: 'Jul', plugSubscriptions: 68900, hidieBoosts: 16800, netMargin: 57900 },
-        { month: 'Aug', plugSubscriptions: 75100, hidieBoosts: 18400, netMargin: 63200 },
-        { month: 'Sep', plugSubscriptions: 84300, hidieBoosts: 21100, netMargin: 71600 },
-        { month: 'Oct', plugSubscriptions: 93800, hidieBoosts: 24900, netMargin: 80400 },
-        { month: 'Nov', plugSubscriptions: 101200, hidieBoosts: 27250, netMargin: 87900 },
-      ],
+      previewMode: false,
+      dataSource,
+      monthlySeries,
       summary: {
-        mrrUsd: 101200,
-        creatorPayoutRatioPct: 72,
-        arpuUsd: 4.85,
-        chargebackRatePct: 0.14,
+        mrrUsd: latestMonthBucket ? latestMonthBucket.plugSubscriptions : settledSubsTotal,
+        creatorPayoutRatioPct:
+          settledGross > 0 ? Math.round((settledPayoutsTotal / settledGross) * 100) : null,
+        arpuUsd: totalUsers && totalUsers > 0 ? Number((settledGross / totalUsers).toFixed(2)) : null,
+        chargebackRatePct:
+          livePayments.length > 0 ? Number(((disputedCount / livePayments.length) * 100).toFixed(2)) : null,
       },
     });
   });
 
-  // 14. Notification Centre
-  router.get('/notifications', authenticate, requirePermission('notifications:read', 'Notification Centre'), (_req, res) => {
-    res.json({ notifications: portalStore.notifications });
-  });
+  // 14. Notification Centre & Real-Time System Alert Stream
+  async function getMergedNotifications() {
+    const ntfRes = await querySupabaseCandidateTables(
+      ['admin_notifications', 'notifications'],
+      portalStore.settings.supabaseUrl
+    );
+    const external =
+      ntfRes.status === 'live'
+        ? mapSupabaseNotifications(ntfRes.rows).map((item) => ({
+            ...item,
+            read: item.read || portalStore.readExternalNotificationIds.has(item.id),
+          }))
+        : [];
 
-  router.post('/notifications/:id/read', authenticate, requirePermission('notifications:write', 'Notification Centre'), (req, res) => {
-    const item = portalStore.notifications.find((n) => n.id === req.params.id);
-    if (!item) {
-      res.status(404).json({ error: 'Notification not found.' });
-      return;
-    }
-    item.read = true;
-    res.json({ notification: item });
-  });
-
-  router.post('/notifications/read-all', authenticate, requirePermission('notifications:write', 'Notification Centre'), (_req, res) => {
-    let updated = 0;
+    const byId = new Map<string, (typeof portalStore.notifications)[number]>();
     for (const item of portalStore.notifications) {
-      if (!item.read) {
-        item.read = true;
-        updated += 1;
+      byId.set(item.id, item);
+    }
+    for (const item of external) {
+      if (!byId.has(item.id)) {
+        byId.set(item.id, item);
       }
     }
-    res.json({ updated, notifications: portalStore.notifications });
-  });
+
+    const notifications = Array.from(byId.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    return {
+      notifications,
+      externalIds: external.map((item) => item.id),
+      dataSource: resolveDataSourceStatus(Boolean(portalStore.settings.upstreamApiBaseUrl), [ntfRes.status]),
+    };
+  }
+
+  router.get(
+    '/notifications',
+    authenticate,
+    requirePermission('notifications:read', 'Notification Centre'),
+    async (_req, res) => {
+      const { notifications, dataSource } = await getMergedNotifications();
+      res.json({ notifications, dataSource });
+    }
+  );
+
+  router.get(
+    '/notifications/stream',
+    authenticate,
+    requirePermission('notifications:read', 'Notification Centre'),
+    async (req, res) => {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      if (typeof res.flushHeaders === 'function') {
+        res.flushHeaders();
+      }
+
+      const sendEvent = (eventName: string, payload: unknown) => {
+        if (res.writableEnded) return;
+        res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+      };
+
+      const { notifications } = await getMergedNotifications();
+      sendEvent('init', { notifications });
+
+      const unsubscribe = portalStore.subscribeNotifications((event) => {
+        if (event.type === 'notification:created') {
+          sendEvent('notification:created', { notification: event.notification });
+        } else if (event.type === 'notification:updated') {
+          sendEvent('notification:updated', { id: event.id, read: event.read });
+        } else if (event.type === 'notification:read_all') {
+          sendEvent('notification:read_all', { readAt: event.readAt });
+        }
+      });
+
+      const keepAliveTimer = setInterval(() => {
+        if (!res.writableEnded) {
+          res.write(': keep-alive\n\n');
+        }
+      }, 25_000);
+      keepAliveTimer.unref?.();
+
+      const cleanup = () => {
+        clearInterval(keepAliveTimer);
+        unsubscribe();
+      };
+
+      req.on('close', cleanup);
+      res.on('close', cleanup);
+    }
+  );
+
+  router.post(
+    '/notifications/:id/read',
+    authenticate,
+    requirePermission('notifications:write', 'Notification Centre'),
+    async (req, res) => {
+      const { externalIds } = await getMergedNotifications();
+      const item = portalStore.markNotificationRead(req.params.id, externalIds);
+      if (!item) {
+        res.status(404).json({ error: 'Notification not found.' });
+        return;
+      }
+      res.json({ notification: item });
+    }
+  );
+
+  router.post(
+    '/notifications/read-all',
+    authenticate,
+    requirePermission('notifications:write', 'Notification Centre'),
+    async (_req, res) => {
+      const { externalIds } = await getMergedNotifications();
+      const updated = portalStore.markAllNotificationsRead(externalIds);
+      const { notifications } = await getMergedNotifications();
+      res.json({ updated, notifications });
+    }
+  );
 
   // 15. Announcements (Push + In-App)
-  router.get('/announcements', authenticate, requirePermission('announcements:read', 'Announcements'), (_req, res) => {
-    res.json({ announcements: portalStore.announcements });
+  router.get('/announcements', authenticate, requirePermission('announcements:read', 'Announcements'), async (_req, res) => {
+    const annRes = await querySupabaseCandidateTables(['announcements', 'platform_announcements'], portalStore.settings.supabaseUrl);
+    const announcements =
+      annRes.status === 'live'
+        ? [...portalStore.announcements, ...mapSupabaseAnnouncements(annRes.rows)]
+        : portalStore.announcements;
+    res.json({ announcements });
   });
 
-  router.post('/announcements', authenticate, requirePermission('announcements:publish', 'Announcements'), (req: AuthenticatedRequest, res) => {
+  router.post('/announcements', authenticate, requirePermission('announcements:publish', 'Announcements'), async (req: AuthenticatedRequest, res) => {
     const { title, body, pushNotification, inAppBanner, audience } = req.body || {};
     if (!isNonEmptyString(title, 120) || !isNonEmptyString(body, 1000)) {
       res.status(400).json({ error: 'Announcement title and body are required.' });
@@ -2596,6 +3389,17 @@ export function createApiRouter() {
     const validAudiences = ['ALL_USERS', 'PLUG_CREATORS', 'GUARDIANS_AND_MINORS_DISCLOSURE', 'STAFF'];
     const safeAudience = validAudiences.includes(audience) ? audience : 'ALL_USERS';
 
+    let verifiedReach: number | null = null;
+    if (safeAudience === 'ALL_USERS') {
+      const uRes = await querySupabaseCandidateTables(['users', 'profiles'], portalStore.settings.supabaseUrl, 1);
+      if (uRes.status === 'live') verifiedReach = uRes.totalCount;
+    } else if (safeAudience === 'PLUG_CREATORS') {
+      const cRes = await querySupabaseCandidateTables(['plug_creators', 'creators'], portalStore.settings.supabaseUrl, 1);
+      if (cRes.status === 'live') verifiedReach = cRes.totalCount;
+    } else if (safeAudience === 'STAFF') {
+      verifiedReach = portalStore.admins.length + (process.env.KONVA_SUPER_ADMIN_PASSCODE?.trim() ? 1 : 0);
+    }
+
     const entry = {
       id: `ann_${crypto.randomUUID().slice(0, 6)}`,
       title: title.trim(),
@@ -2605,7 +3409,7 @@ export function createApiRouter() {
       status: 'PUBLISHED' as const,
       publishedBy: req.admin!.email,
       createdAt: new Date().toISOString(),
-      estimatedReach: safeAudience === 'ALL_USERS' ? 142840 : safeAudience === 'PLUG_CREATORS' ? 4120 : 18500,
+      estimatedReach: verifiedReach,
     };
     portalStore.announcements.unshift(entry);
     portalStore.appendAudit({
@@ -2644,8 +3448,13 @@ export function createApiRouter() {
   });
 
   // 16. Customer Support
-  router.get('/support', authenticate, requirePermission('support:read', 'Customer Support'), (_req, res) => {
-    res.json({ tickets: portalStore.supportTickets });
+  router.get('/support', authenticate, requirePermission('support:read', 'Customer Support'), async (_req, res) => {
+    const supRes = await querySupabaseCandidateTables(['support_tickets', 'tickets'], portalStore.settings.supabaseUrl);
+    const tickets =
+      supRes.status === 'live'
+        ? [...portalStore.supportTickets, ...mapSupabaseSupportTickets(supRes.rows)]
+        : portalStore.supportTickets;
+    res.json({ tickets });
   });
 
   router.post('/support/:id/update', authenticate, requirePermission('support:write', 'Customer Support'), (req: AuthenticatedRequest, res) => {
@@ -2750,6 +3559,18 @@ export function createApiRouter() {
         }
       );
       upstreamBridgeSummary = upstreamRes.ok ? upstreamRes.data : { error: upstreamRes.error };
+    }
+
+    const unreachable = diagnostics.filter((item) => item.status === 'UNREACHABLE');
+    if (unreachable.length > 0) {
+      portalStore.pushNotification({
+        title: 'Infrastructure Connector Unreachable',
+        category: 'SYSTEM',
+        severity: 'HIGH',
+        source: 'HEALTH_PROBE',
+        actionPath: '/admin/system-health',
+        message: `${unreachable.map((u) => u.name).join(', ')} failed live connectivity check.`,
+      });
     }
 
     portalStore.appendAudit({
@@ -3235,6 +4056,15 @@ export function createApiRouter() {
       details: `Provisioned ${created.role} account for ${created.email} with 2FA enabled.`,
     });
 
+    portalStore.pushNotification({
+      title: 'New Administrator Provisioned',
+      category: 'SECURITY',
+      severity: 'LOW',
+      source: 'ADMIN_LIFECYCLE',
+      actionPath: '/admin/admins',
+      message: `${created.name} (${created.role}) was provisioned by ${req.admin!.name}.`,
+    });
+
     res.status(201).json({
       admin: portalStore.toSafeAdmin(created),
       totpSecretPreview: isDev2faPreviewEnabled() ? created.totpSecret : undefined,
@@ -3261,6 +4091,14 @@ export function createApiRouter() {
             s.revokedBy = req.admin?.email;
           }
         }
+        portalStore.pushNotification({
+          title: 'Administrator Suspended & Sessions Revoked',
+          category: 'SECURITY',
+          severity: 'MEDIUM',
+          source: 'ADMIN_LIFECYCLE',
+          actionPath: '/admin/admins',
+          message: `${admin.name} was suspended by ${req.admin!.name}. Active sessions revoked.`,
+        });
       }
     }
     portalStore.appendAudit({

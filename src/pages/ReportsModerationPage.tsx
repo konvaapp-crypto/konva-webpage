@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { DataTable, type ColumnDef } from '../components/DataTable.tsx';
-import { PreviewBanner } from '../components/PreviewBanner.tsx';
+import { PreviewBanner, type DataSourceStatus } from '../components/PreviewBanner.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
 import { apiRequest } from '../services/api.ts';
@@ -8,20 +9,27 @@ import { formatDateTime } from '../utils/format.ts';
 
 interface ReportsResponse {
   previewMode: boolean;
+  dataSource?: DataSourceStatus;
   reports: ModerationReport[];
 }
 
 export function ReportsModerationPage() {
-  const { data, loading, refetch } = useApiQuery<ReportsResponse>('/reports');
+  const { data, loading, error: loadError, refetch } = useApiQuery<ReportsResponse>('/reports');
   const { hasPermission } = useAuth();
   const canResolve = hasPermission('reports:resolve');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const resolve = async (id: string, status: 'RESOLVED_ACTIONED' | 'DISMISSED') => {
-    await apiRequest(`/reports/${id}/resolve`, {
-      method: 'POST',
-      body: JSON.stringify({ status, resolutionNote: `Marked ${status} by moderator.` }),
-    });
-    await refetch();
+    setActionError(null);
+    try {
+      await apiRequest(`/reports/${id}/resolve`, {
+        method: 'POST',
+        body: JSON.stringify({ status, resolutionNote: `Marked ${status} by moderator.` }),
+      });
+      await refetch();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to resolve report.');
+    }
   };
 
   const columns: ColumnDef<ModerationReport>[] = [
@@ -96,7 +104,12 @@ export function ReportsModerationPage() {
           Community abuse reports queue with human resolution and enforcement logging.
         </p>
       </div>
-      <PreviewBanner previewMode={data?.previewMode} />
+      <PreviewBanner previewMode={data?.previewMode} dataSource={data?.dataSource} />
+      {(loadError || actionError) && (
+        <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
+          {loadError || actionError}
+        </div>
+      )}
       <DataTable rows={data?.reports || []} columns={columns} rowKey={(r) => r.id} loading={loading} />
     </div>
   );

@@ -26,7 +26,10 @@ export function formatTimeRemaining(targetIso: string): string {
   return `${hours}h ${remMins}m left`;
 }
 
-export function formatCurrency(amount: number): string {
+export function formatCurrency(amount: number | null | undefined): string {
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) {
+    return '—';
+  }
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',
@@ -34,7 +37,10 @@ export function formatCurrency(amount: number): string {
   }).format(amount);
 }
 
-export function formatNumber(n: number): string {
+export function formatNumber(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) {
+    return '—';
+  }
   return new Intl.NumberFormat('en-US').format(n);
 }
 

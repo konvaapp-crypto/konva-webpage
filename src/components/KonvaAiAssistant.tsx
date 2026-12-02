@@ -257,18 +257,18 @@ export function KonvaAiAssistant() {
   };
 
   return (
-    <div className="konva-panel rounded-2xl border border-white/10 overflow-hidden flex flex-col">
+    <div className="konva-obsidian-glass-gold rounded-3xl overflow-hidden flex flex-col">
       {/* Top Header + Firebase Google Sign-In */}
-      <div className="p-4 sm:p-5 border-b border-white/10 bg-[#13142C]/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="p-4 sm:p-5 border-b border-white/10 bg-black/55 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#762EFF]/30 to-[#E52DEB]/25 text-[#20DDFB] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F0D788] flex items-center justify-center shrink-0">
             <Sparkles className="w-5 h-5" />
           </div>
           <div>
             <div className="font-display text-base sm:text-lg font-semibold text-white">
-              KONVA Assistant & Live Search
+              KONVA Assistant &amp; Live Search
             </div>
-            <div className="text-[11px] text-slate-400">
+            <div className="text-[11px] text-zinc-400">
               {activeRole.modelLabel}
               {firebaseUser ? ` · Synced as ${firebaseUser.displayName || firebaseUser.email}` : ''}
             </div>
@@ -279,9 +279,9 @@ export function KonvaAiAssistant() {
           <button
             type="button"
             onClick={handleNewChat}
-            className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-medium bg-[#0D0D20] text-slate-200 hover:text-white border border-white/10 inline-flex items-center gap-1.5"
+            className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-medium konva-glass-btn text-zinc-200 hover:text-white inline-flex items-center gap-1.5"
           >
-            <MessageSquarePlus className="w-3.5 h-3.5 text-[#20DDFB]" />
+            <MessageSquarePlus className="w-3.5 h-3.5 text-[#E6C667]" />
             <span>New Thread</span>
           </button>
 
@@ -289,7 +289,7 @@ export function KonvaAiAssistant() {
             <button
               type="button"
               onClick={() => void signOutFirebase()}
-              className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-medium bg-[#0D0D20] text-slate-300 hover:text-white border border-white/10 inline-flex items-center gap-1.5"
+              className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-medium konva-glass-btn text-zinc-300 hover:text-white inline-flex items-center gap-1.5"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Sign Out</span>
@@ -299,7 +299,7 @@ export function KonvaAiAssistant() {
               type="button"
               disabled={authBusy}
               onClick={() => void handleGoogleSignIn()}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white konva-primary-btn inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold konva-gold-btn inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>{authBusy ? 'Signing In...' : 'Sign in with Google'}</span>
@@ -309,7 +309,7 @@ export function KonvaAiAssistant() {
       </div>
 
       {/* Role Selector + Google Search Grounding Toggle */}
-      <div className="p-3.5 sm:p-4 border-b border-white/10 bg-[#0D0D20]/60 space-y-3">
+      <div className="p-3.5 sm:p-4 border-b border-white/10 bg-black/40 space-y-3">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {ROLE_OPTIONS.map((opt) => {
             const active = opt.key === roleKey;
@@ -320,28 +320,28 @@ export function KonvaAiAssistant() {
                 onClick={() => setRoleKey(opt.key)}
                 className={`p-2.5 rounded-xl border text-left transition-all ${
                   active
-                    ? 'bg-[#17172C] border-[#20DDFB]/60 text-white'
-                    : 'bg-[#13142C]/50 border-white/10 text-slate-300 hover:border-white/25'
+                    ? 'bg-[#D4AF37]/15 border-[#D4AF37]/60 text-white'
+                    : 'bg-black/40 border-white/10 text-zinc-300 hover:border-white/25'
                 }`}
               >
                 <div className="text-xs font-semibold truncate">{opt.label}</div>
-                <div className="text-[10px] text-slate-400 truncate mt-0.5">{opt.modelLabel}</div>
+                <div className="text-[10px] text-zinc-400 truncate mt-0.5">{opt.modelLabel}</div>
               </button>
             );
           })}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-slate-400">{activeRole.description}</span>
+          <span className="text-zinc-400">{activeRole.description}</span>
           {activeRole.supportsSearch && (
-            <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer select-none">
+            <label className="inline-flex items-center gap-2 text-zinc-200 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={useGoogleSearch}
                 onChange={(e) => setUseGoogleSearch(e.target.checked)}
-                className="accent-[#20DDFB]"
+                className="accent-[#D4AF37]"
               />
-              <Globe2 className="w-3.5 h-3.5 text-[#20DDFB]" />
+              <Globe2 className="w-3.5 h-3.5 text-[#E6C667]" />
               <span>Google Search Grounding</span>
             </label>
           )}
@@ -349,7 +349,7 @@ export function KonvaAiAssistant() {
 
         {firebaseUser && conversations.length > 0 && (
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            <span className="text-[11px] text-slate-400 shrink-0">Saved Chats:</span>
+            <span className="text-[11px] text-zinc-400 shrink-0">Saved Chats:</span>
             {conversations.slice(0, 6).map((c) => (
               <button
                 key={c.id}
@@ -357,8 +357,8 @@ export function KonvaAiAssistant() {
                 onClick={() => setActiveConvId(c.id)}
                 className={`px-2.5 py-1 rounded-lg text-[11px] whitespace-nowrap border transition-colors ${
                   activeConvId === c.id
-                    ? 'bg-[#762EFF]/25 border-[#E52DEB]/50 text-white'
-                    : 'bg-[#13142C] border-white/10 text-slate-300 hover:text-white'
+                    ? 'bg-[#D4AF37]/20 border-[#D4AF37]/50 text-white'
+                    : 'bg-black/50 border-white/10 text-zinc-300 hover:text-white'
                 }`}
               >
                 {c.title}
@@ -378,8 +378,8 @@ export function KonvaAiAssistant() {
             <div
               className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap ${
                 msg.role === 'user'
-                  ? 'bg-gradient-to-r from-[#762EFF] to-[#E52DEB] text-white rounded-br-sm'
-                  : 'bg-[#17172C] border border-white/10 text-slate-100 rounded-bl-sm'
+                  ? 'bg-gradient-to-r from-[#E6C667] to-[#B58921] text-black font-medium rounded-br-sm'
+                  : 'bg-white/[0.05] border border-white/10 text-zinc-100 rounded-bl-sm'
               }`}
             >
               {msg.text}
@@ -393,7 +393,7 @@ export function KonvaAiAssistant() {
                     href={src.uri}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0D0D20] border border-[#20DDFB]/30 text-[11px] text-[#20DDFB] hover:text-white"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/55 border border-[#D4AF37]/30 text-[11px] text-[#E6C667] hover:text-white"
                   >
                     <ExternalLink className="w-3 h-3 shrink-0" />
                     <span className="max-w-[180px] truncate">{src.title}</span>
@@ -405,8 +405,8 @@ export function KonvaAiAssistant() {
         ))}
 
         {sending && (
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <Zap className="w-3.5 h-3.5 text-[#20DDFB] animate-pulse" />
+          <div className="flex items-center gap-2 text-xs text-zinc-400">
+            <Zap className="w-3.5 h-3.5 text-[#E6C667] animate-pulse" />
             <span>Thinking...</span>
           </div>
         )}
@@ -422,28 +422,28 @@ export function KonvaAiAssistant() {
       {/* Input Bar (16px font on phones prevents Safari focus zoom) */}
       <form
         onSubmit={handleSend}
-        className="p-3.5 sm:p-4 border-t border-white/10 bg-[#13142C]/80 flex items-center gap-2.5"
+        className="p-3.5 sm:p-4 border-t border-white/10 bg-black/55 flex items-center gap-2.5"
       >
         <input
           type="text"
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           placeholder="Ask KONVA Assistant or search the web..."
-          className="flex-1 min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[#0D0D20] border border-white/15 text-base sm:text-sm text-white focus:outline-none focus:border-[#20DDFB]"
+          className="flex-1 min-h-[46px] px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/15 text-base sm:text-sm text-white focus:outline-none focus:border-[#D4AF37]"
         />
         <button
           type="submit"
           disabled={sending || !inputText.trim()}
-          className="min-h-[46px] px-4 sm:px-5 rounded-xl text-xs font-semibold text-white konva-primary-btn inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0"
+          className="min-h-[46px] px-4 sm:px-5 rounded-xl text-xs font-semibold konva-gold-btn inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0"
         >
           <Send className="w-4 h-4" />
           <span className="hidden sm:inline">Send</span>
         </button>
       </form>
 
-      <div className="px-4 py-2.5 bg-[#0A0A1A] border-t border-white/5 flex items-center justify-between text-[11px] text-slate-400">
+      <div className="px-4 py-2.5 bg-black/75 border-t border-white/5 flex items-center justify-between text-[11px] text-zinc-400">
         <span className="flex items-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#20DDFB]" />
+          <ShieldCheck className="w-3.5 h-3.5 text-[#E6C667]" />
           <span>Sign in with Google to save thread history</span>
         </span>
         <span>Server-side Gemini API</span>

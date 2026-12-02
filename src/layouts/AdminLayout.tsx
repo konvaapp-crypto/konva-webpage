@@ -1,26 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
+  Activity,
   Bell,
+  Check,
+  CheckCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
+  CreditCard,
+  Flag,
   LogOut,
   Menu,
   Plus,
   Search,
+  ShieldAlert,
   ShieldCheck,
   User,
   X,
 } from 'lucide-react';
 import { KonvaLogo } from '../components/KonvaLogo.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
+import { AdminNotificationsProvider, useAdminNotifications } from '../contexts/NotificationContext.tsx';
 import { usePageMeta } from '../hooks/usePageMeta.ts';
 import { APP_ADMIN_ROUTES, NAV_GROUP_ORDER } from '../routes/adminRoutes.tsx';
 import { apiRequest } from '../services/api.ts';
 import type { AdminNotification } from '../types/index.ts';
-import { formatRoleLabel } from '../utils/format.ts';
+import { formatDateTime, formatRoleLabel } from '../utils/format.ts';
 
 interface SearchResultItem {
   id: string;
@@ -30,7 +37,45 @@ interface SearchResultItem {
   route: string;
 }
 
+type BellFilterTab = 'ALL' | 'UNREAD' | 'SECURITY' | 'SYSTEM';
+
+function formatRelativeAlertTime(iso: string): string {
+  const diffMs = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(diffMs) || diffMs < 0) return 'Just now';
+  const secs = Math.floor(diffMs / 1000);
+  if (secs < 60) return 'Just now';
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+function getAlertCategoryIcon(category: AdminNotification['category']) {
+  switch (category) {
+    case 'SECURITY':
+      return ShieldAlert;
+    case 'SYSTEM':
+      return Activity;
+    case 'MODERATION':
+      return Flag;
+    case 'FINANCE':
+      return CreditCard;
+    default:
+      return Bell;
+  }
+}
+
 export function AdminLayout() {
+  return (
+    <AdminNotificationsProvider>
+      <AdminLayoutShell />
+    </AdminNotificationsProvider>
+  );
+}
+
+function AdminLayoutShell() {
   const {
     admin,
     permissions,
@@ -40,6 +85,16 @@ export function AdminLayout() {
     extendSession,
     logout,
   } = useAuth();
+  const {
+    notifications,
+    unreadCount,
+    highSeverityUnreadCount,
+    connectionState,
+    loading: loadingNotifications,
+    markRead,
+    markAllRead,
+  } = useAdminNotifications();
+
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -47,14 +102,17 @@ export function AdminLayout() {
   const [remoteResults, setRemoteResults] = useState<SearchResultItem[]>([]);
   const [quickOpen, setQuickOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [bellFilter, setBellFilter] = useState<BellFilterTab>('ALL');
   const [profileOpen, setProfileOpen] = useState(false);
-  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [minutesRemaining, setMinutesRemaining] = useState<number | null>(null);
   const [extending, setExtending] = useState(false);
 
   const location = useLocation();
   const navigate = useNavigate();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const quickMenuRef = useRef<HTMLDivElement | null>(null);
+  const notifMenuRef = useRef<HTMLDivElement | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
   const authorizedRoutes = useMemo(() => {
     if (!admin) return [];
@@ -92,13 +150,24 @@ export function AdminLayout() {
     );
   }, [authorizedRoutes, searchQuery]);
 
-  // Fetch unread notifications if permitted
+  // Close header dropdowns on outside pointer down
   useEffect(() => {
-    if (!hasPermission('notifications:read')) return;
-    apiRequest<{ notifications: AdminNotification[] }>('/notifications')
-      .then((res) => setNotifications(res.notifications))
-      .catch(() => null);
-  }, [hasPermission, location.pathname]);
+    const handleOutsideClick = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (quickOpen && quickMenuRef.current && !quickMenuRef.current.contains(target)) {
+        setQuickOpen(false);
+      }
+      if (notifOpen && notifMenuRef.current && !notifMenuRef.current.contains(target)) {
+        setNotifOpen(false);
+      }
+      if (profileOpen && profileMenuRef.current && !profileMenuRef.current.contains(target)) {
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [quickOpen, notifOpen, profileOpen]);
 
   // Session expiration countdown
   useEffect(() => {
@@ -163,7 +232,44 @@ export function AdminLayout() {
     }
   };
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const canWriteNotifications = hasPermission('notifications:write');
+
+  const filteredBellNotifications = useMemo(() => {
+    switch (bellFilter) {
+      case 'UNREAD':
+        return notifications.filter((n) => !n.read);
+      case 'SECURITY':
+        return notifications.filter((n) => n.category === 'SECURITY');
+      case 'SYSTEM':
+        return notifications.filter((n) => n.category === 'SYSTEM');
+      default:
+        return notifications;
+    }
+  }, [notifications, bellFilter]);
+
+  const resolveNotificationRoute = (n: AdminNotification): string => {
+    const candidate =
+      n.actionPath ||
+      (n.category === 'SECURITY'
+        ? '/admin/audit-logs'
+        : n.category === 'SYSTEM'
+          ? '/admin/system-health'
+          : n.category === 'MODERATION'
+            ? '/admin/reports'
+            : n.category === 'FINANCE'
+              ? '/admin/payments'
+              : '/admin/notifications');
+    const isAuthorized = authorizedRoutes.some((r) => r.path === candidate);
+    return isAuthorized ? candidate : '/admin/notifications';
+  };
+
+  const handleNotificationSelect = (n: AdminNotification) => {
+    if (canWriteNotifications && !n.read) {
+      void markRead(n.id).catch(() => null);
+    }
+    setNotifOpen(false);
+    navigate(resolveNotificationRoute(n));
+  };
 
   const quickActions = useMemo(() => {
     const actions: Array<{ label: string; to: string }> = [];
@@ -390,7 +496,7 @@ export function AdminLayout() {
 
             {/* Quick Action Menu */}
             {quickActions.length > 0 && (
-              <div className="relative">
+              <div className="relative" ref={quickMenuRef}>
                 <button
                   type="button"
                   onClick={() => {
@@ -429,9 +535,9 @@ export function AdminLayout() {
               </div>
             )}
 
-            {/* Notification Bell */}
+            {/* Persistent Real-Time Notification Bell */}
             {hasPermission('notifications:read') && (
-              <div className="relative">
+              <div className="relative" ref={notifMenuRef}>
                 <button
                   type="button"
                   onClick={() => {
@@ -440,45 +546,219 @@ export function AdminLayout() {
                     setProfileOpen(false);
                   }}
                   aria-expanded={notifOpen}
-                  aria-label="Open notifications"
-                  className="relative p-2 rounded-lg bg-[#17172C] hover:bg-[#1F1F3A] border border-white/10 text-slate-200 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#20DDFB]"
+                  aria-label={
+                    unreadCount > 0
+                      ? `Open system alerts (${unreadCount} unread)`
+                      : 'Open system alerts'
+                  }
+                  className={`relative p-2 rounded-lg bg-[#17172C] hover:bg-[#1F1F3A] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#20DDFB] ${
+                    highSeverityUnreadCount > 0
+                      ? 'border-rose-400/50 text-white'
+                      : 'border-white/10 text-slate-200 hover:text-white'
+                  }`}
                 >
-                  <Bell className="w-4 h-4 text-[#20DDFB]" />
+                  <Bell
+                    className={`w-4 h-4 ${
+                      highSeverityUnreadCount > 0 ? 'text-rose-400' : 'text-[#20DDFB]'
+                    }`}
+                  />
                   {unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#E52DEB] text-[10px] font-mono font-semibold text-white flex items-center justify-center">
-                      {unreadCount}
+                    <span
+                      className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-mono font-semibold text-white flex items-center justify-center shadow ${
+                        highSeverityUnreadCount > 0 ? 'bg-rose-500' : 'bg-[#E52DEB]'
+                      }`}
+                    >
+                      {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                   )}
                 </button>
 
                 {notifOpen && (
-                  <div className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl konva-glass p-3 shadow-2xl z-40 space-y-2.5">
-                    <div className="flex items-center justify-between px-1">
-                      <span className="text-xs font-semibold text-white">Notifications</span>
+                  <div className="absolute right-0 mt-2 w-[22rem] sm:w-[24rem] max-w-[calc(100vw-2rem)] rounded-xl konva-glass shadow-2xl z-40 overflow-hidden border border-white/15">
+                    {/* Header */}
+                    <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 bg-[#111226]/70">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-semibold text-white">System Alerts</span>
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-[10px] font-medium ${
+                            connectionState === 'live'
+                              ? 'text-emerald-300'
+                              : connectionState === 'reconnecting' || connectionState === 'connecting'
+                                ? 'text-amber-300'
+                                : 'text-slate-400'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              connectionState === 'live'
+                                ? 'bg-emerald-400'
+                                : connectionState === 'reconnecting' || connectionState === 'connecting'
+                                  ? 'bg-amber-400 animate-pulse'
+                                  : 'bg-slate-500'
+                            }`}
+                          />
+                          {connectionState === 'live'
+                            ? 'Live'
+                            : connectionState === 'reconnecting'
+                              ? 'Reconnecting'
+                              : connectionState === 'connecting'
+                                ? 'Syncing'
+                                : 'Offline'}
+                        </span>
+                      </div>
+
+                      {canWriteNotifications && unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void markAllRead()}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#20DDFB] hover:text-white transition-colors"
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" />
+                          <span>Mark all read</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Filter Tabs */}
+                    <div className="px-3 pt-2 border-b border-white/10 flex items-center gap-3 text-[11px]">
+                      {(
+                        [
+                          { id: 'ALL', label: `All (${notifications.length})` },
+                          { id: 'UNREAD', label: `Unread (${unreadCount})` },
+                          { id: 'SECURITY', label: 'Security' },
+                          { id: 'SYSTEM', label: 'System' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setBellFilter(tab.id)}
+                          className={`pb-2 border-b-2 font-medium transition-colors whitespace-nowrap ${
+                            bellFilter === tab.id
+                              ? 'border-[#20DDFB] text-white'
+                              : 'border-transparent text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Alert List */}
+                    <div className="divide-y divide-white/10 max-h-80 overflow-y-auto">
+                      {loadingNotifications && notifications.length === 0 ? (
+                        <div className="p-4 space-y-2.5">
+                          <div className="h-10 w-full bg-white/10 rounded animate-pulse" />
+                          <div className="h-10 w-full bg-white/10 rounded animate-pulse" />
+                        </div>
+                      ) : filteredBellNotifications.length === 0 ? (
+                        <div className="py-8 px-4 text-center space-y-1">
+                          <div className="text-xs font-medium text-slate-200">
+                            {bellFilter === 'UNREAD'
+                              ? 'No unread system alerts'
+                              : 'No alerts recorded yet'}
+                          </div>
+                          <p className="text-[11px] text-slate-400">
+                            Failed logins, traffic spikes, and backend alerts stream here automatically.
+                          </p>
+                        </div>
+                      ) : (
+                        filteredBellNotifications.slice(0, 12).map((n) => {
+                          const CategoryIcon = getAlertCategoryIcon(n.category);
+                          const severityColor =
+                            n.severity === 'HIGH'
+                              ? 'text-rose-300'
+                              : n.severity === 'MEDIUM'
+                                ? 'text-amber-300'
+                                : 'text-slate-400';
+
+                          return (
+                            <div
+                              key={n.id}
+                              className={`px-3.5 py-3 flex items-start gap-2.5 transition-colors hover:bg-white/[0.05] ${
+                                !n.read ? 'bg-[#762EFF]/[0.06]' : 'opacity-75'
+                              }`}
+                            >
+                              <div
+                                className={`mt-0.5 p-1.5 rounded-lg shrink-0 ${
+                                  n.severity === 'HIGH'
+                                    ? 'bg-rose-500/15 text-rose-300'
+                                    : n.category === 'SECURITY'
+                                      ? 'bg-amber-500/15 text-amber-300'
+                                      : 'bg-[#20DDFB]/15 text-[#20DDFB]'
+                                }`}
+                              >
+                                <CategoryIcon className="w-3.5 h-3.5" />
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleNotificationSelect(n)}
+                                className="flex-1 min-w-0 text-left space-y-0.5 focus-visible:outline-none"
+                              >
+                                <div className="flex items-center justify-between gap-2 text-[10px]">
+                                  <span className="font-semibold tracking-wide text-slate-300">
+                                    {n.category} · <span className={severityColor}>{n.severity}</span>
+                                  </span>
+                                  <span
+                                    className="text-slate-400 font-mono shrink-0"
+                                    title={formatDateTime(n.createdAt)}
+                                  >
+                                    {formatRelativeAlertTime(n.createdAt)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  {!n.read && (
+                                    <span
+                                      aria-hidden="true"
+                                      className="w-1.5 h-1.5 rounded-full bg-[#20DDFB] shrink-0"
+                                    />
+                                  )}
+                                  <span className="text-xs font-semibold text-white truncate">
+                                    {n.title}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-slate-300 line-clamp-2 leading-relaxed">
+                                  {n.message}
+                                </p>
+                              </button>
+
+                              {canWriteNotifications && !n.read && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void markRead(n.id);
+                                  }}
+                                  title="Mark alert read"
+                                  aria-label={`Mark ${n.title} as read`}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-[#20DDFB] hover:bg-white/10 shrink-0 transition-colors"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {/* Footer */}
+                    <div className="px-4 py-2.5 border-t border-white/10 bg-[#111226]/70 flex items-center justify-between">
+                      <span className="text-[11px] text-slate-400">
+                        {unreadCount} unread alert{unreadCount === 1 ? '' : 's'}
+                      </span>
                       <button
                         type="button"
                         onClick={() => {
                           setNotifOpen(false);
                           navigate('/admin/notifications');
                         }}
-                        className="text-[11px] text-[#20DDFB] hover:text-white"
+                        className="text-[11px] font-medium text-[#20DDFB] hover:text-white transition-colors"
                       >
-                        Open Centre
+                        Open Notification Centre
                       </button>
-                    </div>
-                    <div className="divide-y divide-white/10 max-h-64 overflow-y-auto">
-                      {notifications.length === 0 ? (
-                        <div className="py-4 text-center text-xs text-slate-400">
-                          No notifications available.
-                        </div>
-                      ) : (
-                        notifications.slice(0, 4).map((n) => (
-                          <div key={n.id} className="py-2.5 px-1 space-y-0.5">
-                            <div className="text-xs font-medium text-white">{n.title}</div>
-                            <div className="text-[11px] text-slate-400 line-clamp-2">{n.message}</div>
-                          </div>
-                        ))
-                      )}
                     </div>
                   </div>
                 )}
@@ -486,7 +766,7 @@ export function AdminLayout() {
             )}
 
             {/* Administrator Profile Menu */}
-            <div className="relative">
+            <div className="relative" ref={profileMenuRef}>
               <button
                 type="button"
                 onClick={() => {

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowUpRight, Download, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Database, Download, RefreshCw } from 'lucide-react';
 import { AreaTrendChart, BarComparisonChart } from '../components/Charts.tsx';
-import { PreviewBanner } from '../components/PreviewBanner.tsx';
+import { PreviewBanner, type DataSourceStatus } from '../components/PreviewBanner.tsx';
 import { StatTile } from '../components/StatTile.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
@@ -12,6 +12,7 @@ import { formatDateTime } from '../utils/format.ts';
 
 interface OverviewResponse {
   previewMode: boolean;
+  dataSource?: DataSourceStatus;
   kpis: Array<{
     key: string;
     label: string;
@@ -20,8 +21,8 @@ interface OverviewResponse {
     accent: 'cyan' | 'magenta' | 'purple' | 'emerald' | 'amber';
   }>;
   operationalCounters: {
-    pendingAiCases: number;
-    openReports: number;
+    pendingAiCases: number | null;
+    openReports: number | null;
     activeAdminSessions: number;
     openSupportTickets: number;
   };
@@ -43,11 +44,18 @@ export function OverviewDashboardPage() {
   const { hasPermission } = useAuth();
   const navigate = useNavigate();
   const [exportingCsv, setExportingCsv] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const hasGrowthSeries = Boolean(data?.dailyGrowthSeries?.length);
+  const hasRevenueMix = Boolean(data?.revenueMix?.length);
 
   const handleDownloadCsv = async () => {
     setExportingCsv(true);
+    setExportError(null);
     try {
       await apiDownload('/analytics/export?range=7d&format=csv', 'konva-analytics-7d.csv');
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Unable to export analytics CSV.');
     } finally {
       setExportingCsv(false);
     }
@@ -68,14 +76,19 @@ export function OverviewDashboardPage() {
         <div>
           <h2 className="font-display text-2xl font-semibold text-white">Executive Overview</h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Platform growth, moderation posture, creator commerce, and operational health.
+            Live platform growth, moderation posture, creator commerce, and operational health.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            disabled={exportingCsv}
+            disabled={exportingCsv || !hasGrowthSeries}
             onClick={() => void handleDownloadCsv()}
+            title={
+              hasGrowthSeries
+                ? 'Export 7-day analytics CSV'
+                : 'Connect live database telemetry to export analytics CSV'
+            }
             className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[#17172C] hover:bg-[#1F1F3A] text-[#20DDFB] border border-[#20DDFB]/30 inline-flex items-center gap-2 transition-colors disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
@@ -92,11 +105,11 @@ export function OverviewDashboardPage() {
         </div>
       </div>
 
-      <PreviewBanner previewMode={data?.previewMode} />
+      <PreviewBanner previewMode={data?.previewMode} dataSource={data?.dataSource} />
 
-      {error && (
+      {(error || exportError) && (
         <div className="p-4 rounded-xl bg-rose-500/15 border border-rose-500/30 text-sm text-rose-200">
-          {error}
+          {error || exportError}
         </div>
       )}
 
@@ -130,11 +143,13 @@ export function OverviewDashboardPage() {
                 Active Users & New Registrations (7 Days)
               </h3>
               <p className="text-xs text-slate-400">
-                Hover points to inspect daily platform trajectory.
+                Hover points to inspect verified daily platform trajectory.
               </p>
             </div>
           </div>
-          {data?.dailyGrowthSeries && (
+          {loading && !data ? (
+            <div className="h-56 rounded-xl bg-white/5 animate-pulse" />
+          ) : hasGrowthSeries && data ? (
             <AreaTrendChart
               data={data.dailyGrowthSeries.map((p) => ({
                 label: p.day,
@@ -144,20 +159,42 @@ export function OverviewDashboardPage() {
               primaryLabel="Active Users"
               secondaryLabel="New Registrations"
             />
+          ) : (
+            <div className="h-56 rounded-xl bg-[#0D0D20]/60 border border-white/10 flex flex-col items-center justify-center text-center px-6 gap-2">
+              <Database className="w-5 h-5 text-slate-500" />
+              <div className="text-sm font-medium text-white">No User Trajectory Data Available</div>
+              <p className="text-xs text-slate-400 max-w-md">
+                Daily active users and registration history will render automatically once live user
+                records are available in Supabase.
+              </p>
+            </div>
           )}
         </div>
 
-        <div className="xl:col-span-4 konva-panel rounded-xl p-6 space-y-5">
-          <div>
-            <h3 className="font-display text-base font-semibold text-white">Revenue Summary</h3>
-            <p className="text-xs text-slate-400">Monthly platform mix (Preview).</p>
+        <div className="xl:col-span-4 konva-panel rounded-xl p-6 space-y-5 flex flex-col justify-between">
+          <div className="space-y-4">
+            <div>
+              <h3 className="font-display text-base font-semibold text-white">Revenue Summary</h3>
+              <p className="text-xs text-slate-400">Verified settlement ledger breakdown.</p>
+            </div>
+            {loading && !data ? (
+              <div className="h-44 rounded-xl bg-white/5 animate-pulse" />
+            ) : hasRevenueMix && data ? (
+              <BarComparisonChart items={data.revenueMix} />
+            ) : (
+              <div className="py-10 px-4 rounded-xl bg-[#0D0D20]/60 border border-white/10 text-center space-y-1.5">
+                <div className="text-xs font-medium text-white">No Settled Revenue Records</div>
+                <p className="text-xs text-slate-400">
+                  Connect live payment records in Supabase to populate revenue figures.
+                </p>
+              </div>
+            )}
           </div>
-          {data?.revenueMix && <BarComparisonChart items={data.revenueMix} />}
           {hasPermission('revenue:read') && (
             <button
               type="button"
               onClick={() => navigate('/admin/revenue')}
-              className="text-xs font-medium text-[#20DDFB] hover:text-white inline-flex items-center gap-1 transition-colors"
+              className="text-xs font-medium text-[#20DDFB] hover:text-white inline-flex items-center gap-1 transition-colors self-start"
             >
               <span>Open Revenue Analytics</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -182,7 +219,9 @@ export function OverviewDashboardPage() {
             )}
           </div>
 
-          {!data?.importantAlerts.length ? (
+          {loading && !data ? (
+            <div className="h-24 rounded-lg bg-white/5 animate-pulse" />
+          ) : !data?.importantAlerts.length ? (
             <div className="py-6 text-center text-xs text-slate-400">
               No unread priority alerts right now.
             </div>
@@ -241,9 +280,11 @@ export function OverviewDashboardPage() {
               </button>
             )}
           </div>
-          {!data?.recentAuditEvents.length ? (
+          {loading && !data ? (
+            <div className="h-28 rounded-lg bg-white/5 animate-pulse" />
+          ) : !data?.recentAuditEvents.length ? (
             <div className="py-6 text-center text-xs text-slate-400">
-              No administrative activity logged in this session yet.
+              No administrative activity logged yet.
             </div>
           ) : (
             <div className="divide-y divide-white/8 text-xs">

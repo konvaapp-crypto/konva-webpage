@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ExternalLink, Lock, ShieldCheck } from 'lucide-react';
 import { DataTable, type ColumnDef } from '../components/DataTable.tsx';
-import { PreviewBanner } from '../components/PreviewBanner.tsx';
+import { PreviewBanner, type DataSourceStatus } from '../components/PreviewBanner.tsx';
 import { useAuth } from '../contexts/AuthContext.tsx';
 import { useApiQuery } from '../hooks/useApiQuery.ts';
 import {
@@ -14,6 +14,7 @@ import { formatDateTime, formatNumber } from '../utils/format.ts';
 
 interface ContentResponse {
   previewMode: boolean;
+  dataSource?: DataSourceStatus;
   items: PlatformContentItem[];
 }
 
@@ -27,7 +28,7 @@ function isSafeHttpUrl(rawUrl: string): boolean {
 }
 
 export function ContentManagementPage() {
-  const { data, loading, refetch } = useApiQuery<ContentResponse>('/content');
+  const { data, loading, error: loadError, refetch } = useApiQuery<ContentResponse>('/content');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('content:write');
   const {
@@ -38,17 +39,23 @@ export function ContentManagementPage() {
   } = useSecureSupabaseMedia();
 
   const [plugAgeConfirmed, setPlugAgeConfirmed] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [activeMedia, setActiveMedia] = useState<{
     item: PlatformContentItem;
     entry: SignedMediaEntry;
   } | null>(null);
 
   const setVisibility = async (id: string, visibility: 'PUBLIC' | 'RESTRICTED' | 'REMOVED') => {
-    await apiRequest(`/content/${id}/action`, {
-      method: 'POST',
-      body: JSON.stringify({ visibility }),
-    });
-    await refetch();
+    setActionError(null);
+    try {
+      await apiRequest(`/content/${id}/action`, {
+        method: 'POST',
+        body: JSON.stringify({ visibility }),
+      });
+      await refetch();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update content visibility.');
+    }
   };
 
   const handleRetrieveMedia = async (item: PlatformContentItem) => {
@@ -196,7 +203,13 @@ export function ContentManagementPage() {
         </label>
       </div>
 
-      <PreviewBanner previewMode={data?.previewMode} />
+      <PreviewBanner previewMode={data?.previewMode} dataSource={data?.dataSource} />
+
+      {(loadError || actionError) && (
+        <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
+          {loadError || actionError}
+        </div>
+      )}
 
       {mediaError && (
         <div className="p-3.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200 flex items-center justify-between gap-3">
