@@ -20,9 +20,25 @@ SUPABASE_DB_URL=postgresql://postgres:[YOUR-DATABASE-PASSWORD]@db.bpnviwsknwxqet
 
 Replace the placeholder with your database password. Percent-encode special characters in the password before putting it in the URL. Keep this connection string server-side only.
 
-## Optional AI coding skill
+## Claude Code MCP server
 
-To install Supabase's Agent Skills for AI coding tools, run:
+The project-level MCP configuration is in `.mcp.json`. To add the same Supabase MCP server using the CLI instead, run:
+
+```sh
+claude mcp add --scope project --transport http supabase "https://mcp.supabase.com/mcp?project_ref=bpnviwsknwxqetzeesnn&features=docs%2Caccount%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions%2Cbranching%2Cfeedback%2Cnotebooks"
+```
+
+Authenticate from a regular terminal (not an IDE extension):
+
+```sh
+claude /mcp
+```
+
+Select the `supabase` server and choose **Authenticate** to complete the sign-in flow.
+
+## Optional AI coding skills
+
+Install Supabase's Agent Skills for AI coding tools with:
 
 ```sh
 npx skills add supabase/agent-skills
